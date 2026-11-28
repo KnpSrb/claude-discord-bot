@@ -910,7 +910,9 @@ async function renderSessions() {
 /* ---------------- бэкапы ---------------- */
 async function renderBackups() {
   const d = await api('/api/backups').catch(() => ({ list: [] }));
+  const cl = d.cloudList || [];
   $('#stBackups').innerHTML = `<div class="hint" style="margin-bottom:6px">Папка: <code>${esc(d.dir || '')}</code></div>`
+    + `<div class="hint" style="margin-bottom:6px">☁️ Облако: ${d.cloud ? `<code>${esc(d.cloud)}</code> — копий ${cl.length}${cl[0] ? `, последняя ${ago(cl[0].time)}` : ''}` : 'выключено'}</div>`
     + (d.list.slice(0, 6).map((b) => `<div class="list-row"><span>💾 ${esc(b.name)}</span><span class="hint">${(b.size / 1024 / 1024).toFixed(1)} МБ · ${ago(b.time)}</span></div>`).join('') || '<div class="hint">Копий пока нет</div>');
 }
 $('#stBackupNow').onclick = async (e) => { e.target.disabled = true; try { await api('/api/backups', { body: {} }); toast('Копия сделана 💾'); renderBackups(); } catch (err) { toast('Ошибка: ' + err.message); } e.target.disabled = false; };

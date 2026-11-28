@@ -221,6 +221,8 @@ async function callOnce(c, messages, opts) {
  * @param opts      {temperature, maxTokens, json, timeoutMs, vision}
  */
 export async function chat(messages, opts = {}) {
+  // в автотестах (npm test) ИИ не зовём: тесты не тратят лимиты и не зависят от сети
+  if (process.env.CLAUDE_NO_AI === '1') throw new Error('ИИ выключен (CLAUDE_NO_AI=1)');
   let list = candidates();
   if (!list.length) throw new Error('Не настроен ни один провайдер ИИ с ключом (Настройки → ИИ)');
   const hasImages = messages.some((m) => Array.isArray(m.content));

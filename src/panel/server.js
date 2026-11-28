@@ -24,7 +24,7 @@ import { usageToday } from '../ai.js';
 import { voiceNow, voiceLeaderboard, voiceStats } from '../voice.js';
 import { userEvents, deleteEvent } from '../events.js';
 import { toxicityInfo, unignore } from '../brain.js';
-import { backupDir, listBackups, runBackup } from '../backup.js';
+import { backupDir, listBackups, runBackup, cloudDir, listCloud } from '../backup.js';
 import { buildWeekly, postWeekly } from '../scheduler.js';
 import { renderMeme } from '../meme.js';
 import { listThoughts, getThought, recordThought } from '../thoughts.js';
@@ -189,7 +189,7 @@ button{font:inherit;font-size:18px;padding:12px 28px;border-radius:10px;border:0
   app.get('/api/voice', wrap(() => ({ now: voiceNow(), week: voiceLeaderboard(7), month: voiceLeaderboard(30) })));
   app.delete('/api/events/:id', wrap((req) => { deleteEvent(Number(req.params.id)); return { ok: true }; }));
   app.post('/api/users/:id/unignore', wrap((req) => { unignore(req.params.id); return { ok: true }; }));
-  app.get('/api/backups', wrap(() => ({ dir: backupDir(), list: listBackups() })));
+  app.get('/api/backups', wrap(() => ({ dir: backupDir(), list: listBackups(), cloud: cloudDir(), cloudList: listCloud() })));
   app.post('/api/backups', wrap(() => runBackup('вручную из панели')));
   app.post('/api/weekly/preview', wrap(async () => (await buildWeekly()) || { empty: true }));
   app.post('/api/weekly/send', wrap(async () => ({ ok: await postWeekly() })));

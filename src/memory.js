@@ -436,13 +436,36 @@ export async function memoryTick() {
 }
 
 export function parseJson(text) {
+  if (typeof text !== 'string') return null;
   try { return JSON.parse(text); } catch { /* ищем объект внутри */ }
+  // модель иногда пишет номера фактов как в подсказке: [ #113 ] — и висячие запятые
+  const fix = (s) => s.replace(/#\s*(\d+)/g, '$1').replace(/,\s*([\]}])/g, '$1');
   const a = text.indexOf('{'), b = text.lastIndexOf('}');
   if (a >= 0 && b > a) {
     const body = text.slice(a, b + 1);
     try { return JSON.parse(body); } catch { /* */ }
-    // модель иногда пишет номера фактов как в подсказке: [ #113 ] — и висячие запятые
-    try { return JSON.parse(body.replace(/#\s*(\d+)/g, '$1').replace(/,\s*([\]}])/g, '$1')); } catch { /* */ }
+    try { return JSON.parse(fix(body)); } catch { /* */ }
+  }
+  // ответ оборвался на полуслове: отрезаем недописанное поле и закрываем скобки
+  if (a >= 0) {
+    const cut = closeTruncated(fix(text.slice(a)));
+    if (cut) try { return JSON.parse(cut); } catch { /* */ }
   }
   return null;
+}
+
+/** Обрезает JSON до последнего целого элемента и дописывает недостающие скобки */
+function closeTruncated(s) {
+  const stack = [];
+  let inStr = false, esc = false, safe = -1, safeStack = null;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') inStr = true;
+    else if (ch === '{' || ch === '[') stack.push(ch);
+    else if (ch === '}' || ch === ']') { stack.pop(); if (!stack.length) return s.slice(0, i + 1); }
+    else if (ch === ',') { safe = i; safeStack = [...stack]; }
+  }
+  if (safe < 0) return null;
+  return s.slice(0, safe) + safeStack.reverse().map((c) => (c === '{' ? '}' : ']')).join('');
 }

@@ -172,7 +172,7 @@ export const DEFAULTS = {
   autoQuote: { enabled: true, maxPerDay: 1, minGapHours: 8, chance: 0.12 },
   starboard: { enabled: true, emoji: '⭐', threshold: 3, channelId: '' },
   weekly: { enabled: true, weekday: 5, hour: 18, channelId: '' },
-  backup: { enabled: true, dir: '', keep: 14, hour: 4 },
+  backup: { enabled: true, dir: '', keep: 14, hour: 4, cloud: '', cloudKeep: 7 },
   panel: {
     publicUrl: '',          // адрес панели из интернета (туннель) — для ссылок /panel
     adminIds: [],           // Discord-id, которые входят по ссылке как админы
