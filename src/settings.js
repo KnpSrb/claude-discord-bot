@@ -173,6 +173,7 @@ export const DEFAULTS = {
   autoMeme: { enabled: true, maxPerDay: 4, minGapHours: 2, chance: 0.35, minMsgs: 10, activeFrom: 11, activeTo: 23 }, // Клод сам делает мем по чату
   starboard: { enabled: true, emoji: '⭐', threshold: 3, channelId: '' },
   weekly: { enabled: true, weekday: 5, hour: 18, channelId: '' },
+  econReport: { enabled: true, weekday: 1, hour: 10 }, // сводка экономики владельцу в ЛС: 1 — понедельник
   backup: { enabled: true, dir: '', keep: 14, hour: 4, cloud: '', cloudKeep: 7 },
   panel: {
     publicUrl: '',          // адрес панели из интернета (туннель) — для ссылок /panel

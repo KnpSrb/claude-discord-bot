@@ -45,6 +45,7 @@ import { canvasCommands, onCanvasCommand, onCanvasComponent, canvasTick } from '
 import { courtCommands, onCourtCommand, onCourtComponent, courtTick } from './court.js';
 import { weddingCommands, onWeddingCommand, onWeddingComponent, weddingTick, attachWedding } from './wedding.js';
 import { attachDemands, demandsTick } from './spousedemands.js';
+import { attachEconReport, econReportTick } from './econreport.js';
 import { onDramaComponent, dramaTick, attachDrama } from './drama.js';
 import { cipherCommands, onCipherCommand, onCipherComponent, cipherTick } from './cipher.js';
 import { caseCommands, onCaseCommand, onCaseComponent } from './cases.js';
@@ -157,6 +158,7 @@ export function attachFeatures(api, context) {
   try { recoverPoker(api); } catch (e) { warn(`Покер: ${e.message}`); }
   try { initArchive(api, context); } catch (e) { warn(`Архив: ${e.message}`); }
   try { attachDemands(api, context); } catch (e) { warn(`Капризы: ${e.message}`); }
+  attachEconReport(api);
   initModlog(api, context).catch((e) => warn(`Журнал модерации: ${e.message}`));
 }
 
@@ -196,6 +198,7 @@ export function startFeatures() {
     await canvasTick(bot, ctx).catch((e) => warn(`Холст: ${e.message}`));
     await weddingTick().catch((e) => warn(`Свадьба: ${e.message}`));
     await demandsTick().catch((e) => warn(`Капризы: ${e.message}`));
+    econReportTick().catch((e) => warn(`Сводка экономики: ${e.message}`)); // свой процесс, не ждём
     await dramaTick().catch((e) => warn(`Сюжеты: ${e.message}`));
     await cipherTick(bot).catch((e) => warn(`Шифровки: ${e.message}`));
     await seasonalTick(bot, { mainChannelId: ctx.mainChannelId, postWrapped: (o) => postWrapped({ ...o, bot }) }).catch((e) => warn(`Сезон: ${e.message}`));
