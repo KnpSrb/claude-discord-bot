@@ -27,6 +27,7 @@ const notYours = (it) => it.reply({ content: 'Это не твоя игра 🙂
 /* ============================ БЛЭКДЖЕК ============================ */
 // Правила: 2 колоды, дилер добирает до 17 (на мягких 17 стоит), блэкджек платит 3:2, удвоение на первых двух картах.
 export const BJ = { decks: 2, bjPays: 1.5 };
+export const RANKS_ALL = () => [...RANKS], SUITS_ALL = () => [...SUITS];
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 const SUITS = ['s', 'h', 'd', 'c'];
 export function newShoe() {
@@ -44,7 +45,7 @@ export function handValue(cards) {
   while (total > 21 && aces) { total -= 10; aces--; }
   return { total, soft: aces > 0 };
 }
-const isBJ = (cards) => cards.length === 2 && handValue(cards).total === 21;
+export const isBJ = (cards) => cards.length === 2 && handValue(cards).total === 21;
 /** Дилер добирает до 17 */
 export function dealerPlay(dealer, shoe) {
   while (handValue(dealer).total < 17) dealer.push(shoe.pop());
@@ -82,8 +83,8 @@ const RED = '#d93a3a', INK = '#1d1d24';
 function drawSuit(r, suit, x, y, k, color) {
   SUIT_ART[suit].forEach((row, j) => [...row].forEach((p, i) => { if (p === '#') r.rect(x + i * k, y + j * k, k, k, color); }));
 }
-const CW = 46, CH = 64;
-function drawCard(r, card, x, y) {
+export const CW = 46, CH = 64;
+export function drawCard(r, card, x, y) {
   // тень и скруглённые углы
   r.rect(x + 3, y + 3, CW, CH, '#0b0908');
   r.rect(x + 2, y, CW - 4, CH, '#f6f1ea'); r.rect(x, y + 2, CW, CH - 4, '#f6f1ea');
@@ -453,7 +454,9 @@ async function onCrashButton(it) {
 /* ============================ команды ============================ */
 const betOpt = (o) => o.setName('ставка').setDescription('Ставка (5–200, по умолчанию 10)').setMinValue(5).setMaxValue(200).setRequired(false);
 export const games3Commands = [
-  new SlashCommandBuilder().setName('blackjack').setDescription('🃏 Блэкджек против Клода: набери 21').addIntegerOption(betOpt),
+  new SlashCommandBuilder().setName('blackjack').setDescription('🃏 Блэкджек против Клода: набери 21').addIntegerOption(betOpt)
+    .addStringOption((o) => o.setName('режим').setDescription('Один на один (по умолчанию), общий стол до 5 игроков или субботний турнир').setRequired(false)
+      .addChoices({ name: '🃏 Один на один', value: 'solo' }, { name: '👥 Общий стол', value: 'table' }, { name: '🏆 Турнир', value: 'tour' })),
   new SlashCommandBuilder().setName('mines').setDescription('💣 Мины: открывай клетки, множитель растёт — забери, пока не взорвалось').addIntegerOption(betOpt)
     .addIntegerOption((o) => o.setName('бомбы').setDescription(`Сколько бомб на поле (${MINES.minBombs}–${MINES.maxBombs}, по умолчанию 3) — больше бомб, быстрее растёт множитель`).setMinValue(MINES.minBombs).setMaxValue(MINES.maxBombs).setRequired(false)),
   new SlashCommandBuilder().setName('crash').setDescription('🚀 Краш на всех: множитель растёт — успей забрать до взрыва').addIntegerOption(betOpt),

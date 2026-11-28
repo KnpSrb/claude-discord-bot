@@ -15,6 +15,7 @@ export const BADGES = [
   { id: 'ceo', emoji: '🏛️', name: 'Глава ЦБ', glyph: 'ЦБ', col: '#4c8bf5', rare: 9, test: (u) => st('ceo', u) > 0 },
   { id: 'freeze3', emoji: '🧊', name: 'Пережил 3 заморозки', glyph: 'x3', col: '#8fd3ff', rare: 7, test: (u) => st('freeze', u) >= 3 },
   { id: 'castle', emoji: '🏰', name: 'Владелец замка или острова', glyph: 'З', col: '#c79bff', rare: 8, test: (u) => !!one("SELECT 1 FROM estate WHERE user_id = ? AND type IN ('castle','island')", u) },
+  { id: 'bjchamp', emoji: '🏆', name: 'Чемпион стола: выиграл турнир по блэкджеку', glyph: '21', col: '#ffd34d', rare: 8, test: (u) => st('bjchamp', u) > 0 },
   { id: 'heist', emoji: '🦹', name: 'Ограбил банк', glyph: '$', col: '#2fbf71', rare: 8, test: (u) => st('heistwin', u) > 0 },
   { id: 'magnate', emoji: '🏪', name: 'Магнат: 3 бизнеса', glyph: 'М', col: '#e8833a', rare: 6, test: (u) => (one('SELECT COUNT(*) AS n FROM biz WHERE user_id = ?', u)?.n || 0) >= 3 },
   { id: 'ipo', emoji: '📈', name: 'Вышел на IPO', glyph: 'IPO', col: '#5ed38a', rare: 5, test: (u) => !!one('SELECT 1 FROM st_list WHERE uid = ?', u) },

@@ -19,6 +19,7 @@ import { makeRoast } from './games.js';
 import { friendTick, romanceOptOut } from './friends.js';
 import { secretCommands, onSecretCommand, onSecretComponent, secretsOnMessage, secretsTick } from './secrets.js';
 import { games3Commands, onGames3Command, onGames3Component, crashRecover } from './games3.js';
+import { onBjTableCommand, onBjTableComponent, tableRecover, bjTourTick } from './bjtable.js';
 import { fishingCommands, onFishingCommand, onFishingComponent } from './fishing.js';
 import { bankCommands, onBankCommand, onBankComponent, bankTick } from './bank.js';
 import { exchangeCommands, onExchangeCommand, onExchangeComponent, exchangeTick } from './exchange.js';
@@ -77,7 +78,7 @@ export async function onFeatureAutocomplete(it) {
 
 /** Слэш-команды и меню; true — если обработано */
 export async function onFeatureCommand(it) {
-  for (const h of [onHelpCommand, onEconomyCommand, onSeasonalCommand, onWrappedCommand, onCommunityCommand, onGames2Command, onExtrasCommand, onSecretCommand, onGuardianCommand, onSentinelCommand, onCasinoCommand, onGames3Command, onFishingCommand, onBankCommand, onMafiaCommand, onPressCommand, onTreasuryCommand, onInventoryCommand, onCaseCommand, onArcanaCommand, onOrdersCommand, onFundCommand, onPokerCommand, onArchiveCommand, onSourceCommand, gifts.onGiftCommand, onCanvasCommand, onCourtCommand, onWeddingCommand, onCipherCommand, onExchangeCommand, onCardCommand, onLifeCommand, onStockCommand, onAuctionCommand, onElectCommand, onHeistCommand, onVoiceModCommand]) {
+  for (const h of [onHelpCommand, onEconomyCommand, onSeasonalCommand, onWrappedCommand, onCommunityCommand, onGames2Command, onExtrasCommand, onSecretCommand, onGuardianCommand, onSentinelCommand, onCasinoCommand, onBjTableCommand, onGames3Command, onFishingCommand, onBankCommand, onMafiaCommand, onPressCommand, onTreasuryCommand, onInventoryCommand, onCaseCommand, onArcanaCommand, onOrdersCommand, onFundCommand, onPokerCommand, onArchiveCommand, onSourceCommand, gifts.onGiftCommand, onCanvasCommand, onCourtCommand, onWeddingCommand, onCipherCommand, onExchangeCommand, onCardCommand, onLifeCommand, onStockCommand, onAuctionCommand, onElectCommand, onHeistCommand, onVoiceModCommand]) {
     if (await h(it, { addCoins })) return true;
   }
   return false;
@@ -86,6 +87,7 @@ export async function onFeatureCommand(it) {
 /** Кнопки и модальные окна */
 export async function onFeatureComponent(it) {
   if (await onHelpComponent(it)) return true;
+  if (await onBjTableComponent(it)) return true;
   if (it.isButton?.() && await onPrivacyButton(it)) return true;
   if (await onArcanaComponent(it)) return true;
   if (await onOrdersComponent(it)) return true;
@@ -158,6 +160,7 @@ export function startFeatures() {
   try { for (const u of db.prepare("SELECT id FROM users WHERE msg_count > 0 AND id NOT LIKE 'panel-%'").all()) wallet(u.id); } catch (e) { warn(`Кошельки: ${e.message}`); }
   try { refreshOutfit(); } catch (e) { error('Наряд Клода', e); }
   try { crashRecover(); } catch (e) { warn(`Краш: ${e.message}`); }
+  try { tableRecover(); } catch (e) { warn(`Общий стол: ${e.message}`); }
   try { seedPurseFromHistory(); } catch (e) { warn(`Кошелёк Клода: ${e.message}`); }
   // первая уборка базы сразу, дальше — каждую ночь в 5:00
   if (!kv.get('maintenanceAt')) setTimeout(() => { try { maintenance(); } catch (e) { warn(`Обслуживание: ${e.message}`); } }, 90 * 1000).unref();
@@ -177,6 +180,7 @@ export function startFeatures() {
     await exchangeTick(bot, ctx.mainChannelId).catch((e) => warn(`Биржа: ${e.message}`));
     await wantedTick(bot, ctx.mainChannelId).catch((e) => warn(`Розыск: ${e.message}`));
     await auctionTick(bot, ctx.mainChannelId).catch((e) => warn(`Аукцион: ${e.message}`));
+    await bjTourTick(bot, ctx.mainChannelId).catch((e) => warn(`Турнир: ${e.message}`));
     await vestnikTick(bot, ctx.mainChannelId).catch((e) => warn(`Вестник: ${e.message}`));
     await treasuryTick(bot, ctx.mainChannelId).catch((e) => warn(`Кошелёк Клода: ${e.message}`));
     await sentinelTick().catch((e) => warn(`Часовой: ${e.message}`));
