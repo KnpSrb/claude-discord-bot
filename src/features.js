@@ -181,6 +181,12 @@ export function startFeatures() {
     // ручной запуск автопоста: kv autoPost:now = true или название вида (fact, riddle, memory…)
     const apNow = kv.get('autoPost:now');
     if (apNow && ctx) { kv.set('autoPost:now', null); await autoPostTick(bot, ctx, { force: true, type: typeof apNow === 'string' ? apNow : null }).catch((e) => warn(`Автопост: ${e.message}`)); }
+    // запланированные автопосты: kv autoPost:due = [метки времени]
+    const due = kv.get('autoPost:due') || [];
+    if (ctx && due.some((t) => t <= Date.now())) {
+      kv.set('autoPost:due', due.filter((t) => t > Date.now()));
+      await autoPostTick(bot, ctx, { force: true }).catch((e) => warn(`Автопост по расписанию: ${e.message}`));
+    }
   }, 20 * 1000).unref();
   setInterval(async () => {
     try { maintenanceTick(); } catch (e) { warn(`Обслуживание: ${e.message}`); }
