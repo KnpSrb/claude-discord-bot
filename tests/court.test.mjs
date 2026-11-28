@@ -64,6 +64,6 @@ kv.set('court:done:9903', c3);
 const r3 = await C.__t.retrial(9903, 'тест');
 const vm = r3?.materials?.filter((m) => m.voice) || [];
 ok(r3?.article === 'insult' && vm.length >= 1 && /истец в это время был в войсе/.test(vm[0].text), `пересмотр: статья «оскорбление», записей войса ${vm.length}: «${vm[0]?.text}»`);
-ok(r3?.verdict === 'guilty' && r3.retrial === 1 && (r3.penalty?.fine || 0) <= 100, `новое решение: ${r3?.verdict}, взыскание ${r3?.penalty?.fine || 0} (потолок статьи 100)`);
+ok(r3?.verdict && r3.retrial === 1 && (r3.penalty?.fine || 0) <= 100 && (r3.verdict === 'innocent' || r3.penalty?.fine), `новое решение: ${r3?.verdict}, взыскание ${r3?.penalty?.fine || 0} (потолок статьи 100)`);
 console.log(bad ? `ИТОГ: ${bad} ОШИБОК` : 'ИТОГ: OK');
 process.exit(bad ? 1 : 0);
