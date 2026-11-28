@@ -167,7 +167,9 @@ const matText = (c) => c.materials.map((m) => m.text).join(' | ');
 const results = [];
 const t0 = Date.now();
 let n = 0, failStreak = 0, aiStopped = false;
+const ONLY = (process.argv.find((x) => x.startsWith('--only=')) || '').slice(7).split(',').filter(Boolean); // --only=id1,id2 — только эти дела
 for (const sc of S) {
+  if (ONLY.length && !ONLY.includes(sc.id)) continue;
   const c = build(sc, ++n);
   const mt = matText(c);
   const matOk = !sc.expect.mat || ((!sc.expect.mat.has || mt.includes(sc.expect.mat.has)) && (!sc.expect.mat.not || !mt.includes(sc.expect.mat.not)));

@@ -35,7 +35,8 @@ def style(ax, grid='y'):
     if grid: ax.grid(axis=grid, color=GRID, lw=0.8); ax.set_axisbelow(True)
 
 sb = stats(B); sa = stats(A) if A else None
-res = B['results']; N = len(res)
+res = (A or B)['results']; N = len(res)
+bmap = {r['id']: r for r in B['results']}
 fig = plt.figure(figsize=(16, 9 + N * 0.36), dpi=100, facecolor=SURF)
 H = 9 + N * 0.36
 gs = fig.add_gridspec(3, 2, height_ratios=[1.0, 3.3, N * 0.36], hspace=0.28, wspace=0.35, left=0.05, right=0.98, top=1 - 1.0 / H, bottom=0.25 / H)
@@ -52,7 +53,7 @@ def tile(i, h, v, s):
     ax.text(0.06, 0.14, s, fontsize=10, color=MUTED, transform=ax.transAxes, va='center')
 arrow = lambda a, b, f: f'{f(a)} → {f(b)}' if sa else f(a)
 pc = lambda x: f'{x * 100:.0f}%'
-tile(0, 'Верных решений', arrow(sb['acc'], sa['acc'] if sa else 0, pc), f'из {sb["n"]} решений')
+tile(0, 'Верных решений', arrow(sb['acc'], sa['acc'] if sa else 0, pc), f'из {sb["n"]}' + (f' → {sa["n"]}' if sa else '') + ' решений')
 tile(1, 'Осудил невиновного', arrow(sb['wrongG'], sa['wrongG'] if sa else 0, str), 'худшая ошибка суда')
 tile(2, 'Оправдал виновного', arrow(sb['wrongI'], sa['wrongI'] if sa else 0, str), 'при доказательствах')
 tile(3, 'Штраф мимо рамок', arrow(sb['fineBad'], sa['fineBad'] if sa else 0, str), 'выше или ниже нормы')
@@ -62,11 +63,11 @@ tile(5, 'ИИ не ответил', arrow(sb['failed'], sa['failed'] if sa else 
 
 # по категориям
 cats = []
-for r in res:
+for r in B['results'] + (A['results'] if A else []):
     if r['cat'] not in cats: cats.append(r['cat'])
 def cat_acc(D, c):
     runs = [x for r in D['results'] if r['cat'] == c for x in r['runs']]
-    return sum(x['ok'] for x in runs) / max(1, len(runs)) * 100
+    return sum(x['ok'] for x in runs) / len(runs) * 100 if runs else float('nan')  # дела этого вида не было — без столбика
 ax = fig.add_subplot(gs[1, :]); style(ax)
 xs = range(len(cats)); w = 0.38 if A else 0.6
 ax.bar([x - (w / 2 if A else 0) for x in xs], [cat_acc(B, c) for c in cats], width=w, color=S1, label='до', edgecolor=SURF, lw=2)
@@ -88,8 +89,10 @@ for i, r in enumerate(res):
     lim = f", штраф ≤{r['expect']['fineMax']}" if r['expect'].get('fineMax') is not None else ''
     ax.text(0.0, y, r['title'][:50], fontsize=10.2, color=INK, va='center', ha='left')
     ax.text(0.33, y, f'{exp}{lim}', fontsize=9.6, color=INK2, va='center')
-    for j, (D, x0) in enumerate([(r, 0.47), (amap.get(r['id']), 0.735)] if A else [(r, 0.47)]):
-        if not D: continue
+    for j, (D, x0) in enumerate([(bmap.get(r['id']), 0.47), (amap.get(r['id']), 0.735)] if A else [(r, 0.47)]):
+        if not D:
+            if j == 0 and A: ax.text(x0, y, 'новое дело', fontsize=9.3, color=MUTED, va='center')
+            continue
         for k, run in enumerate(D['runs']):
             failed = run.get('failed', not run['ai'])
             col = MUTED if failed else GOOD if run['ok'] else CRIT

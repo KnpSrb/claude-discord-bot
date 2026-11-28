@@ -102,7 +102,13 @@ export function gatherMaterials(plaintiff, defendant, charge, now = Date.now()) 
     if (sc >= 2) scored.push({ ...m, sc });
   }
   const text = scored.sort((a, b) => b.sc - a.sc || b.created_at - a.created_at).slice(0, 8)
-    .map((m) => ({ id: m.id, who: m.author_id, name: m.author_name, ts: m.created_at, text: clip(String(m.content).replace(/\s+/g, ' '), 200) }));
+    .map((m) => {
+      // судье нужно видеть адресата: «в ответ <имя>» и упоминания как @имя, а не <@id>
+      const who = (u) => (u === claudeUid() || u === CLAUDE ? 'Клод' : getUser(u)?.display_name || 'кто-то');
+      const body = String(m.content).replace(/<@!?([\w-]+)>/g, (_, u) => `@${who(u)}`).replace(/\s+/g, ' ');
+      const to = m.reply_author ? `(в ответ ${who(m.reply_author)}${m.reply_author === P ? ' — истцу' : m.reply_author === D ? ' — обвиняемому' : ''}) ` : '';
+      return { id: m.id, who: m.author_id, name: m.author_name, ts: m.created_at, text: clip(to + body, 220) };
+    });
   const flood = [];
   if (D && /спам|флуд|засор/i.test(String(charge || ''))) {
     const reps = db.prepare(`SELECT content, COUNT(*) AS n, MIN(created_at) AS a, MAX(created_at) AS b, MAX(author_name) AS name FROM messages
