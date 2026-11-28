@@ -54,5 +54,16 @@ const c2 = { id: 9902, ch: 'ct-ch', msg: 'x', plaintiff: P, defendant: D, charge
 C.__t.saveCase(c2);
 await C.__t.finish(c2);
 ok(kv.get('court:done:9902')?.verdict === 'innocent', 'нет материалов и улик — без ИИ оправдание, даже если присяжный сказал «виновен»');
+
+// статья по тексту и пересмотр с войсом
+ok(C.inferArticle('оскорблял меня в голосовом чате') === 'insult' && C.inferArticle('не вернул 200 монет') === 'debt' && C.inferArticle('просто так', 0) === 'other', 'статья определяется по тексту обвинения');
+try { db.prepare('INSERT INTO vmod_utt (ts, user_id, user_name, text, verdict, why) VALUES (?,?,?,?,?,?)').run(Date.now() - 2 * 3.6e6, D, 'Должник', 'ты тупой', 'hit', 'обзывательство в адрес собеседника');
+  db.prepare('INSERT INTO vmod_utt (ts, user_id, user_name, text) VALUES (?,?,?,?)').run(Date.now() - 2 * 3.6e6 + 60e3, P, 'Истец', 'эй'); } catch (e) { console.log('нет vmod_utt', e.message); }
+const c3 = { id: 9903, ch: 'ct-ch', msg: 'x', plaintiff: P, defendant: D, charge: 'оскорблял меня в голосовом чате', claim: 1000, article: 'debt', priors: 0, materials: [], phase: 'done', verdict: 'innocent', votes: {}, fee: 10, created: Date.now() };
+kv.set('court:done:9903', c3);
+const r3 = await C.__t.retrial(9903, 'тест');
+const vm = r3?.materials?.filter((m) => m.voice) || [];
+ok(r3?.article === 'insult' && vm.length >= 1 && /истец в это время был в войсе/.test(vm[0].text), `пересмотр: статья «оскорбление», записей войса ${vm.length}: «${vm[0]?.text}»`);
+ok(r3?.verdict === 'guilty' && r3.retrial === 1 && (r3.penalty?.fine || 0) <= 100, `новое решение: ${r3?.verdict}, взыскание ${r3?.penalty?.fine || 0} (потолок статьи 100)`);
 console.log(bad ? `ИТОГ: ${bad} ОШИБОК` : 'ИТОГ: OK');
 process.exit(bad ? 1 : 0);

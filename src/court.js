@@ -18,7 +18,9 @@
  *  /court досье кто:@… — судимости и выигранные иски.
  *  Как в настоящем суде:
  *   📕 Кодекс сервера — у иска есть статья, у статьи — рамки наказания (потолок взыскания и ареста).
- *   🗂️ Материалы дела — суд сам поднимает переписку сторон за 3 дня (сообщения друг другу и по теме иска).
+ *   🗂️ Материалы дела — суд сам поднимает переписку сторон за 3 дня (сообщения друг другу и по теме иска)
+ *      и расшифровки войса: что обвиняемый говорил вслух, что засекла войс-модерация, был ли рядом истец.
+ *   🔄 Пересмотр по вновь открывшимся обстоятельствам — retrial(id) (или kv court:retry = id).
  *   📎 Улика-ссылка на сообщение проверяется по базе: судья видит настоящий текст, а не пересказ.
  *   ⚖️ Презумпция невиновности: нет подтверждения в материалах — оправдание.
  *   🔁 Рецидив: прежние судимости отягчают. 🙇 Признание вины: сразу к судье, наказание мягче вдвое.
@@ -59,6 +61,18 @@ export const ARTICLES = {
   other: { n: 8, name: 'Прочее (шуточное)', fine: SOFT_FINE, freeze: 2, about: 'всё остальное' },
 };
 const articleOf = (c) => ARTICLES[c.article] || ARTICLES.other;
+/** Статья по тексту обвинения, если истец её не выбрал */
+export function inferArticle(charge, claim = 0) {
+  const t = String(charge || '').toLowerCase();
+  if (/оскорб|обзыва|обозвал|унижа|травл|послал|матер/.test(t)) return 'insult';
+  if (/клевет|наговор|врёт про|врет про|распуска|слух/.test(t)) return 'slander';
+  if (/обман|кинул|скам|развёл|развел|мошен|не отдал товар/.test(t)) return 'scam';
+  if (/долг|занял|одолжил|не вернул|верни/.test(t)) return 'debt';
+  if (/слома|гриф|подстав|разрушил|сжёг|сжег|украл/.test(t)) return 'grief';
+  if (/обещал|обещание|слово дал/.test(t)) return 'promise';
+  if (/спам|флуд/.test(t)) return 'spam';
+  return claim ? 'debt' : 'other';
+}
 const COUNTER_MAX = 50;
 
 /** Материалы дела: переписка сторон за 3 дня — сообщения друг другу, ответы и по словам из обвинения */
@@ -82,8 +96,33 @@ export function gatherMaterials(plaintiff, defendant, charge, now = Date.now()) 
     sc += words.filter((w) => t.includes(w)).length * 2;
     if (sc >= 2) scored.push({ ...m, sc });
   }
-  return scored.sort((a, b) => b.sc - a.sc || b.created_at - a.created_at).slice(0, 8).sort((a, b) => a.created_at - b.created_at)
+  const text = scored.sort((a, b) => b.sc - a.sc || b.created_at - a.created_at).slice(0, 8)
     .map((m) => ({ id: m.id, who: m.author_id, name: m.author_name, ts: m.created_at, text: clip(String(m.content).replace(/\s+/g, ' '), 200) }));
+  return [...text, ...voiceMaterials(plaintiff, defendant, words, names, now)].sort((a, b) => a.ts - b.ts);
+}
+/** Войс: реплики обвиняемого, которые засекла модерация или где есть имя истца / слова из обвинения; отмечаем, был ли рядом истец */
+function voiceMaterials(plaintiff, defendant, words, names, now) {
+  if (defendant === CLAUDE) return [];
+  let rows;
+  try {
+    rows = db.prepare(`SELECT id, ts, user_id, user_name, text, verdict, quote, why FROM vmod_utt WHERE user_id = ? AND ts > ? AND ts <= ? AND length(text) > 3 ORDER BY ts DESC LIMIT 3000`).all(defendant, now - 3 * 864e5, now);
+  } catch { return []; } // войс-модерация ещё не создала таблицу
+  const near = plaintiff === CLAUDE ? null : db.prepare('SELECT COUNT(*) AS n FROM vmod_utt WHERE user_id = ? AND ts BETWEEN ? AND ?');
+  const out = [];
+  for (const r of rows) {
+    const t = String(r.text).toLowerCase();
+    let sc = 0, tag = '';
+    if (r.verdict === 'hit' && !/бан-ворд/.test(r.why || '')) { sc += 4; tag = r.why || 'оскорбление'; }
+    else if (r.verdict === 'hit' && /(^|\s)ты\s/.test(t)) { sc += 2; tag = r.why || 'бан-ворд'; }
+    else if (r.verdict === 'grey') { sc += 1; tag = 'спорно'; }
+    if (names.some((nm) => t.includes(nm))) sc += 2;
+    sc += words.filter((w) => t.includes(w)).length * 2;
+    if (sc < 2) continue;
+    const present = near ? near.get(plaintiff, r.ts - 10 * 60e3, r.ts + 10 * 60e3).n > 0 : false;
+    out.push({ id: `v${r.id}`, who: r.user_id, name: r.user_name, ts: r.ts, voice: true, sc: sc + (present ? 1 : 0),
+      text: clip(`${String(r.text).replace(/\s+/g, ' ')}${tag ? ` (войс-модерация: ${tag})` : ''}${present ? ' [истец в это время был в войсе]' : ''}`, 220) });
+  }
+  return out.sort((a, b) => b.sc - a.sc || b.ts - a.ts).slice(0, 8).map(({ sc, ...m }) => m);
 }
 /** Улика: ссылка на сообщение Discord → настоящий текст из базы */
 export function verifyEvidence(text) {
@@ -93,7 +132,7 @@ export function verifyEvidence(text) {
   return row ? { id: m[1], who: row.author_id, name: row.author_name, ts: row.created_at, text: clip(String(row.content), 300) } : { id: m[1], missing: true };
 }
 const fmtTs = (ts) => new Date(ts).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-const materialsText = (c) => (c.materials?.length ? c.materials.map((m) => `[${fmtTs(m.ts)}] ${m.name}: ${m.text}`).join('\n') : 'переписки сторон по теме за 3 дня не найдено');
+const materialsText = (c) => (c.materials?.length ? c.materials.map((m) => `[${m.voice ? 'войс ' : 'чат '}${fmtTs(m.ts)}] ${m.name}: ${m.text}`).join('\n') + (c.materials.some((m) => m.voice) ? '\n(войс — автоматическая расшифровка речи: возможны ошибки распознавания; к кому обращена фраза, не всегда ясно — учитывай, был ли истец рядом)' : '') : 'переписки и записей войса по теме за 3 дня не найдено');
 const evidenceText = (c) => {
   const v = c.evidenceCheck;
   if (v && !v.missing) return `${c.evidence}\n(проверено по базе: сообщение ${v.name} от ${fmtTs(v.ts)}: «${v.text}»)`;
@@ -247,7 +286,7 @@ function view(c) {
       { name: '🫵 Обвиняемый', value: nameOf(c.defendant), inline: true },
       { name: '📜 Обвинение', value: `> ${clip(c.charge, 300)}` },
       { name: '📕 Статья', value: `${articleOf(c).n}. ${articleOf(c).name}${(c.priors || 0) ? ` · судимостей у обвиняемого: ${c.priors}` : ''}`, inline: true },
-      { name: '🗂️ Материалы дела', value: c.materials?.length ? `${c.materials.length} сообщ. переписки сторон за 3 дня — судья их изучит` : 'переписки по теме не найдено', inline: true },
+      { name: '🗂️ Материалы дела', value: c.materials?.length ? `${c.materials.filter((m) => !m.voice).length} сообщ. из чата, ${c.materials.filter((m) => m.voice).length} записей войса — судья их изучит` : 'переписки и записей войса по теме не найдено', inline: true },
     );
   if (claimOf(c)) e.addFields({ name: '💰 Иск', value: `взыскать **${claimOf(c)}** ${COIN}`, inline: true });
   if (c.evidence) e.addFields({ name: `📎 Улика истца${c.evidenceCheck ? (c.evidenceCheck.missing ? ' · ❔ не найдена в базе' : ' · ✅ проверена по базе') : ''}`, value: `> ${clip(c.evidenceCheck && !c.evidenceCheck.missing ? `${c.evidenceCheck.name}: «${c.evidenceCheck.text}»` : c.evidence, 300)}` });
@@ -302,7 +341,7 @@ function view(c) {
     e.setColor(guilty ? 0xe23d3d : 0x5ed38a)
       .setDescription(a
         ? `## 📣 ${a.result === 'overturned' ? 'Приговор ОТМЕНЁН' : 'Приговор оставлен В СИЛЕ'} → ${guilty ? '⚖️ ВИНОВЕН' : '🕊️ НЕВИНОВЕН'}\n${a.speech}\n\n**${guilty ? 'Приговор' : 'Решение'}:** ${c.sentence}${sanc}`
-        : `## ${guilty ? '⚖️ ВИНОВЕН' : '🕊️ НЕВИНОВЕН'} · ст. ${articleOf(c).n}\n${c.speech}${c.reasons ? `\n\n**Мотивировка:** ${c.reasons}` : ''}\n\n**${guilty ? 'Приговор' : 'Решение'}:** ${c.sentence}${sanc}${c.counter ? `\n\n🧾 **Иск признан необоснованным:** с ${nameOf(c.plaintiff)} в пользу ${nameOf(c.defendant)} — ${c.counter} ${COIN}${c.counterDone !== undefined ? ` (взыскано ${c.counterDone})` : ' (после окна апелляции)'}` : ''}`)
+        : `## ${guilty ? '⚖️ ВИНОВЕН' : '🕊️ НЕВИНОВЕН'} · ст. ${articleOf(c).n}${c.retrial ? ` · 🔄 пересмотр${c.prevVerdict ? ` (было: ${c.prevVerdict.verdict === 'guilty' ? 'виновен' : 'невиновен'})` : ''}` : ''}\n${c.speech}${c.reasons ? `\n\n**Мотивировка:** ${c.reasons}` : ''}\n\n**${guilty ? 'Приговор' : 'Решение'}:** ${c.sentence}${sanc}${c.counter ? `\n\n🧾 **Иск признан необоснованным:** с ${nameOf(c.plaintiff)} в пользу ${nameOf(c.defendant)} — ${c.counter} ${COIN}${c.counterDone !== undefined ? ` (взыскано ${c.counterDone})` : ' (после окна апелляции)'}` : ''}`)
       .setImage('attachment://verdict.png')
       .setFooter({ text: a
         ? `Первая инстанция: ${fg}:${fi} · апелляция: ${a.keep} — оставить, ${a.over} — отменить${a.overruled ? ' (⚖️ Верховный суд пошёл против коллегии)' : a.byJudge ? ' (решал судья)' : ''}${a.payout ? ` · ${a.payout}` : ''}`
@@ -493,9 +532,35 @@ async function finishAppeal(c) {
   } finally { busy.delete(c.id); }
 }
 
+/**
+ * 🔄 Пересмотр дела по вновь открывшимся обстоятельствам: заново собрать материалы (чат и войс), уточнить статью,
+ * откатить досье прошлого решения и вынести новое. Уже исполненные санкции не пересматриваются.
+ */
+export async function retrial(id, note = 'вновь открывшиеся обстоятельства') {
+  const c = cases()[id] || kv.get(`court:done:${id}`);
+  if (!c) return null;
+  if (c.execution?.fine || c.execution?.until) return { error: 'санкции по делу уже исполнены' };
+  const rd = record(c.defendant); if (c.verdict === 'guilty') rd.guilty = Math.max(0, rd.guilty - 1); else if (c.verdict) rd.innocent = Math.max(0, rd.innocent - 1); saveRecord(c.defendant, rd);
+  const rp = record(c.plaintiff); rp.sued = Math.max(0, rp.sued - 1); if (c.verdict === 'guilty') rp.won = Math.max(0, rp.won - 1); saveRecord(c.plaintiff, rp);
+  const prev = { verdict: c.verdict, sentence: c.sentence, article: c.article };
+  if (!c.articleChosen) c.article = inferArticle(c.charge, c.claim);
+  c.materials = gatherMaterials(c.plaintiff, c.defendant, c.charge, c.created);
+  Object.assign(c, { retrial: (c.retrial || 0) + 1, retrialNote: note, prevVerdict: prev, fee: 0, votes: {}, phase: 'deliberating', until: Date.now() + 60e3 });
+  for (const k of ['appeal', 'counter', 'counterDone', 'penalty', 'execution', 'speech', 'reasons', 'sentence', 'verdict']) delete c[k];
+  saveCase(c);
+  const ch = api?.channel ? await api.channel(c.ch).catch(() => null) : null;
+  const m = ch && await ch.send({ ...view(c), content: `🔄 **Пересмотр дела №${c.id}** (${note}). Прежнее решение — «${prev.verdict === 'guilty' ? 'виновен' : 'невиновен'}» — отменено, суд заново изучает материалы: ${c.materials.filter((x) => !x.voice).length} сообщ. из чата и ${c.materials.filter((x) => x.voice).length} записей войса.`, allowedMentions: { parse: [] } }).catch((e) => { warn(`Пересмотр: ${e.message}`); return null; });
+  if (m) { c.msg = m.id; saveCase(c); }
+  info(`🔄 Пересмотр дела №${c.id}: статья ${articleOf(c).n}, материалов ${c.materials.length}`);
+  await finish(c);
+  return kv.get(`court:done:${c.id}`);
+}
+
 export async function courtTick(bot) {
   api = bot;
   const now = Date.now();
+  const rid = kv.get('court:retry');
+  if (rid) { kv.del('court:retry'); await retrial(rid).catch((e) => warn(`Пересмотр: ${e.message}`)); }
   for (const c of Object.values(cases())) {
     const stuck = (c.phase === 'deliberating' || c.phase === 'appeal-delib') && now - c.until > 60e3;
     if (c.until > now && !stuck) continue;
@@ -563,8 +628,8 @@ export async function onCourtCommand(it) {
   const id = (kv.get('court:seq') || 0) + 1;
   kv.set('court:seq', id);
   const claim = it.options.getInteger('взыскать') || 0;
-  const article = it.options.getString('статья') || (claim ? 'debt' : 'other');
-  const c = { id, ch: it.channelId, msg: null, plaintiff: it.user.id, defendant, charge, claim, article, priors: record(defendant).guilty || 0, materials: gatherMaterials(it.user.id, defendant, charge), evidence: null, defense: null, phase: 'defense', until: Date.now() + DEFENSE_MS, votes: {}, fee: FEE, created: Date.now() };
+  const article = it.options.getString('статья') || inferArticle(charge, claim);
+  const c = { id, ch: it.channelId, msg: null, plaintiff: it.user.id, defendant, charge, claim, article, articleChosen: !!it.options.getString('статья'), priors: record(defendant).guilty || 0, materials: gatherMaterials(it.user.id, defendant, charge), evidence: null, defense: null, phase: 'defense', until: Date.now() + DEFENSE_MS, votes: {}, fee: FEE, created: Date.now() };
   if (isClaude) toJury(c);
   const res = await it.reply({ ...view(c), content: isClaude ? '' : `<@${target.id}>, тебя вызывают в суд! ⚖️`, allowedMentions: { users: isClaude ? [] : [target.id] }, withResponse: true });
   c.msg = res?.resource?.message?.id || (await it.fetchReply().catch(() => null))?.id;
@@ -697,4 +762,4 @@ export async function onCourtComponent(it) {
 }
 
 /** Для тестов */
-export const __t = { judge, clampPenalty, finish, cases, saveCase, setApi: (a) => { api = a; } };
+export const __t = { judge, clampPenalty, finish, cases, saveCase, retrial, setApi: (a) => { api = a; } };
