@@ -24,7 +24,7 @@ import { bankCommands, onBankCommand, onBankComponent, bankTick } from './bank.j
 import { exchangeCommands, onExchangeCommand, onExchangeComponent, exchangeTick } from './exchange.js';
 import { onCardComponent, cardCommands, onCardCommand } from './cards.js';
 import { lifeCommands, onLifeCommand, onLifeComponent } from './life.js';
-import { stockCommands, onStockCommand, onStockComponent } from './stocks.js';
+import { stockCommands, onStockCommand, onStockComponent, futuresGroupJson } from './stocks.js';
 import { electCommands, onElectCommand } from './elect.js';
 import { heistCommands, onHeistCommand, onHeistComponent } from './heist.js';
 import './badges.js';
@@ -56,11 +56,18 @@ import { hooks } from './hooks.js';
 
 setRoastFn(makeRoast);
 
+import { helpCommands, onHelpCommand, onHelpComponent, setHelpHidden } from './help.js';
+
 export const featureCommands = [
-  ...economyCommands, ...seasonalCommands, ...wrappedCommands, ...communityCommands, ...games2Commands, ...extrasCommands, ...secretCommands, ...guardianCommands, ...sentinelCommands, ...casinoCommands,
+  ...helpCommands, ...economyCommands, ...seasonalCommands, ...wrappedCommands, ...communityCommands, ...games2Commands, ...extrasCommands, ...secretCommands, ...guardianCommands, ...sentinelCommands, ...casinoCommands,
   ...games3Commands, ...fishingCommands, ...bankCommands, ...mafiaCommands, ...pressCommands, ...treasuryCommands, ...inventoryCommands, ...caseCommands, ...arcanaCommands, ...ordersCommands, ...fundCommands, ...pokerCommands, ...sourceCommands,
   ...giftCommands, ...canvasCommands, ...courtCommands, ...weddingCommands, ...cipherCommands, ...exchangeCommands, ...cardCommands, ...lifeCommands, ...stockCommands, ...auctionCommands, ...electCommands, ...heistCommands, ...voiceModCommands,
 ];
+
+// справка не показывает команды тайников (кроме общей таблицы /secrets)
+setHelpHidden([...arcanaCommands, ...sourceCommands].map((c) => c.name).filter((n) => n !== 'secrets'));
+// фьючерсы — группа внутри /crypto, а не отдельная команда (у Discord лимит 100 команд)
+{ const cr = featureCommands.find((c) => c.name === 'crypto'); if (cr) cr.options = [...(cr.options || []), futuresGroupJson]; }
 
 /** Подсказки при вводе параметров команд */
 export async function onFeatureAutocomplete(it) {
@@ -70,7 +77,7 @@ export async function onFeatureAutocomplete(it) {
 
 /** Слэш-команды и меню; true — если обработано */
 export async function onFeatureCommand(it) {
-  for (const h of [onEconomyCommand, onSeasonalCommand, onWrappedCommand, onCommunityCommand, onGames2Command, onExtrasCommand, onSecretCommand, onGuardianCommand, onSentinelCommand, onCasinoCommand, onGames3Command, onFishingCommand, onBankCommand, onMafiaCommand, onPressCommand, onTreasuryCommand, onInventoryCommand, onCaseCommand, onArcanaCommand, onOrdersCommand, onFundCommand, onPokerCommand, onArchiveCommand, onSourceCommand, gifts.onGiftCommand, onCanvasCommand, onCourtCommand, onWeddingCommand, onCipherCommand, onExchangeCommand, onCardCommand, onLifeCommand, onStockCommand, onAuctionCommand, onElectCommand, onHeistCommand, onVoiceModCommand]) {
+  for (const h of [onHelpCommand, onEconomyCommand, onSeasonalCommand, onWrappedCommand, onCommunityCommand, onGames2Command, onExtrasCommand, onSecretCommand, onGuardianCommand, onSentinelCommand, onCasinoCommand, onGames3Command, onFishingCommand, onBankCommand, onMafiaCommand, onPressCommand, onTreasuryCommand, onInventoryCommand, onCaseCommand, onArcanaCommand, onOrdersCommand, onFundCommand, onPokerCommand, onArchiveCommand, onSourceCommand, gifts.onGiftCommand, onCanvasCommand, onCourtCommand, onWeddingCommand, onCipherCommand, onExchangeCommand, onCardCommand, onLifeCommand, onStockCommand, onAuctionCommand, onElectCommand, onHeistCommand, onVoiceModCommand]) {
     if (await h(it, { addCoins })) return true;
   }
   return false;
@@ -78,6 +85,7 @@ export async function onFeatureCommand(it) {
 
 /** Кнопки и модальные окна */
 export async function onFeatureComponent(it) {
+  if (await onHelpComponent(it)) return true;
   if (it.isButton?.() && await onPrivacyButton(it)) return true;
   if (await onArcanaComponent(it)) return true;
   if (await onOrdersComponent(it)) return true;

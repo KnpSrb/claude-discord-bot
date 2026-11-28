@@ -289,7 +289,7 @@ function bizView(uid) {
       return `${B.emoji} **${B.name}** · ур. ${b.lvl}/${BIZ_MAX_LVL} · ${Math.round(B.perH * bizMul(b.lvl))} ${COIN}/ч${B.coin ? ` в ${B.coin}` : ''}\n${closed ? `🔥 закрыт на ремонт до <t:${Math.floor(b.closed_until / 1000)}:t>` : `касса: **${Math.floor(b.acc)}** / ${Math.floor(b.cap)}`} · всего заработал ${b.earned}`;
     }).join('\n\n') : 'Пока ни одного бизнеса. Купи первый — деньги будут капать, даже когда ты спишь 😴')
     .addFields({ name: '🛒 Можно купить', value: Object.values(BIZ).map((B) => `${B.emoji} ${B.name} — **${B.cost}** ${COIN} · ${B.perH}/ч`).join('\n') })
-    .setFooter({ text: 'Случаются пожары, налоговые проверки, нашествия котов и вирусные видео. Страховка — /insure' });
+    .setFooter({ text: 'Случаются пожары, налоговые проверки, нашествия котов и вирусные видео. Страховка — /bank → 🛡️ Страховки' });
   const rows = [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('life:collect').setLabel('Собрать выручку').setEmoji('💰').setStyle(ButtonStyle.Success).setDisabled(!bs.length),
     new ButtonBuilder().setCustomId('life:biz').setLabel('Обновить').setEmoji('🔄').setStyle(ButtonStyle.Secondary))];
@@ -580,7 +580,6 @@ export const lifeCommands = [
   new SlashCommandBuilder().setName('job').setDescription('💼 Работа: профессии, смены, ранги и зарплата'),
   new SlashCommandBuilder().setName('biz').setDescription('🏪 Свой бизнес: пассивный доход, улучшения, события'),
   new SlashCommandBuilder().setName('estate').setDescription('🏠 Недвижимость: купить, жить, сдавать, заложить'),
-  new SlashCommandBuilder().setName('insure').setDescription('🛡️ Страховки: от пиратов, суда, ликвидаций, пожаров'),
   new SlashCommandBuilder().setName('tax').setDescription('🧾 Налог на богатство и декларация'),
   new SlashCommandBuilder().setName('request').setDescription('💸 Попросить денег — человеку придёт кнопка «Оплатить»')
     .addUserOption((o) => o.setName('кто').setDescription('У кого просишь').setRequired(true))
@@ -698,6 +697,6 @@ export function lifePrompt(uid) {
   if (es.length) parts.push(`недвижимость: ${es.map((e) => ESTATE[e.type].name + (e.pledged ? ' (в залоге)' : '')).join(', ')}`);
   const pol = Object.keys(POLICIES).filter((k) => insured(uid, k));
   if (pol.length) parts.push(`страховки: ${pol.map((k) => POLICIES[k].name).join(', ')}`);
-  return parts.length ? ` Жизнь собеседника: ${parts.join('; ')}. Есть /job, /biz, /estate, /insure, /tax, /request, /stock, /auction.` : ' В экономике есть работа (/job), бизнесы (/biz), недвижимость (/estate), страховки (/insure), налоги (/tax), запрос денег (/request), акции игроков (/stock), аукцион (/auction).';
+  return parts.length ? ` Жизнь собеседника: ${parts.join('; ')}. Есть /job, /biz, /estate, /tax, /request, /stock, /auction, страховки — кнопкой в /bank, все команды — /help.` : ' В экономике есть работа (/job), бизнесы (/biz), недвижимость (/estate), страховки (кнопка «🛡️ Страховки» в /bank), налоги (/tax), запрос денег (/request), акции игроков (/stock), аукцион (/auction).';
 }
 export const __t = { task, taxFor, bizAccrue, estateTick, autopayTick, taxTick, statementPng, payRequest, answer, startShift, buyBiz, collectBiz, BIZ_EVENTS, pledge, setMode, buyEstate, buyPolicy };

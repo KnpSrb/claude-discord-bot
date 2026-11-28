@@ -360,6 +360,7 @@ export const exchangeCommands = [
 
 export async function onExchangeCommand(it) {
   if (it.commandName !== 'crypto') return false;
+  if (it.options.getSubcommandGroup(false)) return false; // «фьючерсы» обрабатывает stocks.js
   const sub = it.options.getSubcommand(false);
   if (sub === 'портфель') await it.reply(portfolioView(it.user.id));
   else if (sub === 'перевод') {

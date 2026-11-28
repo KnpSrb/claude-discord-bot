@@ -124,7 +124,7 @@ export async function resolve(h, api) {
   info(`🦹 Ограбление ${T.name} провалилось, дело ${caseId}`);
   return { content: '', allowedMentions: { parse: [] }, components: [], embeds: [new EmbedBuilder().setColor(0xb85450).setTitle(`🚔 Провал! Налёт на ${T.emoji} ${T.name} сорвался`)
     .setDescription(`${recap}\n\n⚖️ **Суд Клода, дело ${caseId}.** Рассмотрено в ускоренном порядке, приговор окончательный:\n${lines.join('\n')}`)
-    .setFooter({ text: 'Судебная страховка (/insure) покрывает половину штрафа' })] };
+    .setFooter({ text: 'Судебная страховка (/bank → 🛡️ Страховки) покрывает половину штрафа' })] };
 }
 async function finishLater(h, message, api) {
   setTimeout(async () => {

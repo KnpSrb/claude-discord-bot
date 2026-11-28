@@ -19,10 +19,9 @@ db.exec('CREATE TABLE IF NOT EXISTS reminders (id INTEGER PRIMARY KEY AUTOINCREM
 export const extrasCommands = [
   new SlashCommandBuilder().setName('tldr').setDescription('Что я пропустил? Краткий пересказ переписки в этом канале')
     .addIntegerOption((o) => o.setName('часов').setDescription('За сколько часов (по умолчанию — с твоего последнего сообщения)').setMinValue(1).setMaxValue(72).setRequired(false)),
-  new SlashCommandBuilder().setName('remind').setDescription('Напомнить тебе о чём-то')
-    .addStringOption((o) => o.setName('когда').setDescription('Например: 20м, 2ч, 1д, 18:30, завтра 10:00').setRequired(true))
-    .addStringOption((o) => o.setName('что').setDescription('О чём напомнить').setRequired(true).setMaxLength(300)),
-  new SlashCommandBuilder().setName('reminders').setDescription('Мои напоминания'),
+  new SlashCommandBuilder().setName('remind').setDescription('Напомнить о чём-то (без параметров — список твоих напоминаний)')
+    .addStringOption((o) => o.setName('когда').setDescription('Например: 20м, 2ч, 1д, 18:30, завтра 10:00').setRequired(false))
+    .addStringOption((o) => o.setName('что').setDescription('О чём напомнить').setRequired(false).setMaxLength(300)),
   new SlashCommandBuilder().setName('horoscope').setDescription('Пиксельный гороскоп от Клода на сегодня')
     .addUserOption((o) => o.setName('кто').setDescription('Для кого (по умолчанию — для тебя)').setRequired(false)),
 ].map((c) => c.toJSON());
@@ -86,7 +85,10 @@ export function addReminder(userId, channelId, text, due) {
 const fmtWhen = (ts) => `<t:${Math.floor(ts / 1000)}:R> (<t:${Math.floor(ts / 1000)}:f>)`;
 
 async function remind(it) {
-  const due = parseWhen(it.options.getString('когда'));
+  const when = it.options.getString('когда'), what = it.options.getString('что');
+  if (!when && !what) return reminders(it);
+  if (!when || !what) return it.reply({ content: 'Нужно и «когда», и «что». Например: `/remind когда: 2ч что: зайти в майн`. Без параметров `/remind` покажет твои напоминания.', flags: MessageFlags.Ephemeral });
+  const due = parseWhen(when);
   if (!due) return it.reply({ content: 'Не понял, когда 🤔 Примеры: `20м`, `2ч`, `1д`, `18:30`, `завтра 10:00`', flags: MessageFlags.Ephemeral });
   const id = addReminder(it.user.id, it.channelId, it.options.getString('что'), due);
   if (!id) return it.reply({ content: 'У тебя уже 15 активных напоминаний — хватит пока 😅', flags: MessageFlags.Ephemeral });

@@ -42,6 +42,15 @@ export function holiday(ts = Date.now()) {
   return null;
 }
 
+/** Праздничные команды видны в Discord только в свой сезон — так они не занимают место в лимите 100 команд */
+export function commandInSeason(name, ts = Date.now()) {
+  const h = holiday(ts);
+  if (name === 'advent') return h === 'newyear';
+  if (name === 'trick') return h === 'halloween';
+  if (name === 'valentine') return h === 'valentine';
+  return true;
+}
+
 export function daysToNewYear() {
   const { y, m, d } = local();
   const now = Date.UTC(y, m - 1, d);

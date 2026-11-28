@@ -206,18 +206,21 @@ export const stockCommands = [
     .addSubcommand((s) => s.setName('продать').setDescription('Продать акции игрока')
       .addUserOption((o) => o.setName('кто').setDescription('Чьи акции').setRequired(true))
       .addIntegerOption((o) => o.setName('сумма').setDescription('Сколько монет получить (пусто — всё)').setRequired(false).setMinValue(1))),
-  new SlashCommandBuilder().setName('futures').setDescription('📉📈 Фьючерсы на крипту: лонг/шорт с плечом')
+].map((c) => c.toJSON());
+
+/** Фьючерсы живут внутри /crypto как группа «фьючерсы» (features.js добавляет её к /crypto) */
+const futuresBuilder = new SlashCommandBuilder().setName('futures').setDescription('📉📈 Фьючерсы на крипту: лонг/шорт с плечом')
     .addSubcommand((s) => s.setName('открыть').setDescription('Открыть позицию')
       .addStringOption((o) => o.setName('монета').setDescription('Монета').setRequired(true).addChoices(...coinChoices))
       .addStringOption((o) => o.setName('направление').setDescription('Рост или падение').setRequired(true).addChoices({ name: '📈 Лонг (на рост)', value: 'long' }, { name: '📉 Шорт (на падение)', value: 'short' }))
       .addIntegerOption((o) => o.setName('плечо').setDescription('Плечо').setRequired(true).addChoices(...LEVS.map((l) => ({ name: `×${l}`, value: l }))))
       .addIntegerOption((o) => o.setName('маржа').setDescription('Сколько монет залога').setRequired(true).setMinValue(10).setMaxValue(1000)))
-    .addSubcommand((s) => s.setName('позиции').setDescription('Мои позиции и закрытие')),
-].map((c) => c.toJSON());
+    .addSubcommand((s) => s.setName('позиции').setDescription('Мои позиции и закрытие'));
+export const futuresGroupJson = { type: 2, name: 'фьючерсы', description: '📉📈 Фьючерсы: лонг и шорт с плечом', options: futuresBuilder.toJSON().options };
 
 function futView(uid) {
   const fs = db.prepare('SELECT * FROM fut WHERE user_id = ?').all(uid);
-  return { flags: MessageFlags.Ephemeral, content: fs.length ? `📉📈 **Твои позиции**\n${fs.map(futLine).join('\n')}` : 'Открытых позиций нет. `/futures открыть`',
+  return { flags: MessageFlags.Ephemeral, content: fs.length ? `📉📈 **Твои позиции**\n${fs.map(futLine).join('\n')}` : 'Открытых позиций нет. `/crypto фьючерсы открыть`',
     components: fs.length ? [new ActionRowBuilder().addComponents(fs.map((f) => new ButtonBuilder().setCustomId(`fut:close:${f.id}`).setLabel(`Закрыть #${f.id}`).setStyle(ButtonStyle.Danger)))] : [] };
 }
 export async function onStockCommand(it) {
@@ -231,7 +234,7 @@ export async function onStockCommand(it) {
     else await it.reply(marketView());
     return true;
   }
-  if (it.commandName === 'futures') {
+  if (it.commandName === 'futures' || (it.commandName === 'crypto' && it.options.getSubcommandGroup(false) === 'фьючерсы')) {
     if (it.options.getSubcommand(false) === 'открыть') await eph(it, openFut(uid, it.options.getString('монета'), it.options.getString('направление') === 'short' ? -1 : 1, it.options.getInteger('плечо'), it.options.getInteger('маржа')));
     else await it.reply(futView(uid));
     return true;

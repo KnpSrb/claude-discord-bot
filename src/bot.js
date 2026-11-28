@@ -21,6 +21,7 @@ import { onVoiceUpdate, syncVoice } from './voice.js';
 import { banGate, banOnEdit } from './banwords.js';
 import { featureCommands, onFeatureCommand, onFeatureComponent, onFeatureMessage, onReactionAdd, attachFeatures, onFeatureAutocomplete } from './features.js';
 import { recordThought, replyReason } from './thoughts.js';
+import { commandInSeason } from './seasonal.js';
 import { mainChannelId } from './scheduler.js';
 import { aiCommandLimit, onShardEvent, redactSecrets } from './guardian.js';
 import { hooks } from './hooks.js';
@@ -311,8 +312,16 @@ const commands = [
       .addChoices(...SPRITE_NAMES.map((n) => ({ name: SPRITE_INFO[n], value: n })))),
 ].map((c) => c.toJSON()).concat(gameCommands, featureCommands);
 
+/** Команды, которые сейчас видны в Discord: праздничные — только в свой сезон */
+export const activeCommands = () => commands.concat(hooks.extraCommands?.() || []).filter((c) => commandInSeason(c.name));
+hooks.activeCommands = activeCommands;
+let registeredSig = '';
 async function registerCommands(guild) {
-  try { await guild.commands.set(commands.concat(hooks.extraCommands?.() || [])); } catch (e) { warn(`Не удалось зарегистрировать команды на «${guild.name}»: ${e.message}`); }
+  const list = activeCommands();
+  const slash = list.filter((c) => !c.type || c.type === 1).length;
+  if (slash > 95) warn(`Слэш-команд уже ${slash} из 100 — новые лучше делать подкомандами`);
+  registeredSig = list.map((c) => c.name).join(',');
+  try { await guild.commands.set(list); } catch (e) { warn(`Не удалось зарегистрировать команды на «${guild.name}»: ${e.message}`); }
 }
 
 hooks.reregister = () => { for (const g of client?.guilds.cache.values() || []) registerCommands(g); };
@@ -426,6 +435,10 @@ export async function startBot(token) {
     info(`Бот в сети как ${c.user.tag} (серверов: ${c.guilds.cache.size})`);
     info(`Пригласить: ${inviteUrl()}`);
     for (const g of c.guilds.cache.values()) registerCommands(g);
+    // начался или кончился сезон праздничной команды — перерегистрируем список
+    setInterval(() => {
+      if (activeCommands().map((x) => x.name).join(',') !== registeredSig) { info('Праздничные команды: сезон сменился, обновляю список команд'); hooks.reregister(); }
+    }, 30 * 60e3).unref();
     updatePresence();
     try { syncVoice(c); } catch (e) { warn(`Войс: ${e.message}`); }
     if (getSettings().avatar.autoSet) {
