@@ -1,0 +1,602 @@
+/**
+ * ⚖️ Суд Клода — шуточные суды между друзьями.
+ *  /court иск подсудимый:@кто обвинение:«…» — подать иск (госпошлина 10 монет).
+ *   1. Защита (3 мин): подсудимый пишет оправдание, истец может приложить одну улику.
+ *   2. Присяжные (2 мин): все остальные голосуют «виновен» / «невиновен».
+ *   3. Приговор: присяжные дают совещательное мнение, последнее слово — за Клодом-судьёй (ИИ): он может пойти против них. Он зачитывает
+ *      речь и шуточное наказание. Пошлину делят присяжные, чей голос совпал с итоговым вердиктом. В апелляции так же: коллегия советует, решает Верховный суд.
+ *   4. Апелляция (10 мин после приговора): проигравшая сторона платит 20 монет и пишет жалобу,
+ *      вторая сторона может возразить, коллегия голосует «оставить» / «отменить» (2 мин),
+ *      Верховный суд Клода (ИИ) объявляет решение. Отменили — итог и досье переворачиваются,
+ *      пошлина возвращается; оставили — её делит коллегия большинства. Апелляция одна на дело.
+ *  💰 Реальные санкции: истец может указать, сколько взыскать (опция «взыскать»). Если виновен, судья (ИИ) решает,
+ *     взыскать ли монеты в пользу истца (не больше иска; без иска — до SOFT_FINE) и/или заморозить счета на 1–24 ч.
+ *     Приговор вступает в силу, когда закрыто окно апелляции (или после неё): взыскание — кошелёк → вклад →
+ *     принудительный кредит (bank.js → courtSeize), арест — bank.js → courtFreeze. Виновному — письмо в ЛС с гифкой.
+ *     Проиграл Клод — платит из своего кошелька.
+ *  Можно засудить и самого Клода — он защищается сам. Тех, кто включил /dnd, судить нельзя.
+ *  /court досье кто:@… — судимости и выигранные иски.
+ */
+import {
+  SlashCommandBuilder, EmbedBuilder, MessageFlags, AttachmentBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
+  ModalBuilder, TextInputBuilder, TextInputStyle,
+} from 'discord.js';
+import { kv, getUser } from './db.js';
+import { spend, addCoins, wallet, COIN } from './economy.js';
+import { toPurse, fromPurse, purse } from './purse.js';
+import { courtSeize, courtFreeze, bankFrozenBy } from './bank.js';
+import { courtFreezeLetter, courtSeizeLetter } from './collector.js';
+import { chat } from './ai.js';
+import { parseJson } from './memory.js';
+import { spriteCanvas } from './sprites.js';
+import { Raster } from './pixel.js';
+import { info, warn } from './logger.js';
+
+const FEE = 10, APPEAL_FEE = 20, APPEAL_WINDOW_MS = 10 * 60e3;
+const DEFENSE_MS = 3 * 60e3, JURY_MS = 2 * 60e3, COOLDOWN_MS = 20 * 60e3;
+const CLAIM_MAX = 1000, SOFT_FINE = 100, FREEZE_MAX_H = 24;
+const CLAUDE = 'claude';
+const nameOf = (id) => (id === CLAUDE ? 'Клод' : getUser(id)?.display_name || 'кто-то');
+const clip = (s, n) => (s && s.length > n ? s.slice(0, n - 1) + '…' : s || '');
+
+/* ============================ хранение ============================ */
+const cases = () => kv.get('court:cases') || {};
+const saveCase = (c) => { const all = cases(); all[c.id] = c; kv.set('court:cases', all); };
+const dropCase = (id) => { const all = cases(); delete all[id]; kv.set('court:cases', all); };
+const record = (uid) => kv.get(`court:rec:${uid}`) || { guilty: 0, innocent: 0, sued: 0, won: 0, last: null };
+const saveRecord = (uid, r) => kv.set(`court:rec:${uid}`, r);
+
+/**
+ * Сумма иска: из поля «взыскать», а если его не заполнили — из текста обвинения и улики
+ * («требую 1000 монет», «500 монет мне и 500 Жене», «компенсацию в размере 300»). Не больше CLAIM_MAX.
+ */
+export function claimFromText(text) {
+  const t = String(text || '');
+  let sum = 0;
+  for (const m of t.matchAll(/(\d{1,6})\s*(?:монет|мон\.?(?!\p{L})|🪙|коин)/giu)) sum += Number(m[1]);
+  if (!sum) for (const m of t.matchAll(/(?:компенсаци|взыск|требу|возмест|ущерб|штраф)\p{L}*[^\d]{0,30}(\d{1,6})/giu)) sum = Math.max(sum, Number(m[1]));
+  return Math.min(CLAIM_MAX, sum);
+}
+const claimOf = (c) => c.claim || claimFromText(`${c.charge || ''}\n${c.evidence || ''}`);
+
+/* ============================ санкции ============================ */
+/** Санкции из ответа судьи — в пределах иска и лимитов; только для виновного */
+function clampPenalty(c, j) {
+  if (c.verdict !== 'guilty' || !j) return null;
+  const cap = claimOf(c) || SOFT_FINE;
+  const fine = Math.max(0, Math.min(cap, Math.floor(Number(j.fine) || 0)));
+  const freezeHours = c.defendant === CLAUDE ? 0 : Math.max(0, Math.min(FREEZE_MAX_H, Math.round(Number(j.freezeHours) || 0)));
+  return fine || freezeHours ? { fine, freezeHours } : null;
+}
+const hasPenalty = (j) => j && (Number.isFinite(Number(j.fine)) || Number.isFinite(Number(j.freezeHours))) && (j.fine !== undefined || j.freezeHours !== undefined);
+function penaltyLines(c, p = c.penalty) {
+  if (!p) return '';
+  const out = [];
+  if (p.fine) out.push(`💰 взыскать **${p.fine}** ${COIN} с ${nameOf(c.defendant)} в пользу ${nameOf(c.plaintiff)}`);
+  if (p.freezeHours) out.push(`🧊 заморозить счета ${nameOf(c.defendant)} на **${p.freezeHours} ч**`);
+  return out.join('\n');
+}
+function executionText(c) {
+  const x = c.execution;
+  if (!x) return '';
+  const out = [];
+  if (x.fine) {
+    const src = x.parts ? [x.parts.wallet && `кошелёк ${x.parts.wallet}`, x.parts.deposit && `вклад ${x.parts.deposit}`, x.parts.terms && `срочные вклады ${x.parts.terms}`, x.parts.crypto && `продана крипта на ${x.parts.crypto}`, x.parts.loan && `принудительный кредит ${x.parts.loan.owe}`].filter(Boolean).join(', ') + (x.parts.secret ? ' · вклад под банковской тайной не тронут 🏔️' : '') : 'из кошелька Клода';
+    out.push(`взыскано **${x.fine}** ${COIN} (${src})`);
+  }
+  if (x.until) out.push(`счета заморожены до <t:${Math.floor(x.until / 1000)}:f>`);
+  return out.length ? `✅ Исполнено: ${out.join(' · ')}` : '';
+}
+const promptPenalty = (c) => `У суда есть РЕАЛЬНАЯ власть над пиксель-монетами сервера (игровая валюта). Если обвиняемый в итоге ВИНОВЕН, ты можешь:
+— "fine": взыскать с него монеты в пользу истца, от 0 до ${claimOf(c) || SOFT_FINE}${claimOf(c) ? ` (истец требует ${claimOf(c)})` : ' (истец сумму не указал — взыскивай, только если есть реальный ущерб)'}; не хватит монет — заберёшь со вклада или повесишь принудительный кредит;
+— "freezeHours": заморозить его счета (казино, рынок, переводы, банк) на 0–${FREEZE_MAX_H} ч${c.defendant === CLAUDE ? ' (обвиняемый — ты сам, себя заморозить нельзя: ставь 0)' : ''}.
+Соразмеряй: шуточная ерунда — 0 и 0, реальный долг или ущерб — взыскание, злостное или повторное — ещё и заморозка. Если в итоге НЕВИНОВЕН — fine = 0 и freezeHours = 0. Санкции объяви в речи, а "sentence" оставь забавным наказанием.`;
+
+/** Привести приговор в исполнение: взыскание и арест. Один раз на дело */
+async function execute(c) {
+  if (c.execution || c.verdict !== 'guilty' || !c.penalty) return;
+  const { fine, freezeHours } = c.penalty;
+  const x = { fine: 0, ts: Date.now() };
+  c.execution = x; // сразу, чтобы второй тик не исполнил повторно
+  saveCase(c);
+  if (fine > 0) {
+    if (c.defendant === CLAUDE) {
+      const n = Math.min(fine, purse());
+      if (n && fromPurse(n, 'суд', `проиграл дело №${c.id}`, c.plaintiff)) { addCoins(c.plaintiff, n, `суд: взыскание с Клода, дело №${c.id}`); x.fine = n; }
+    } else {
+      x.parts = courtSeize(c.defendant, fine, `дело №${c.id}`);
+      addCoins(c.plaintiff, fine, `суд: взыскание по делу №${c.id}`);
+      x.fine = fine;
+      api?.dm?.(c.defendant, courtSeizeLetter(c.id, fine, nameOf(c.plaintiff), x.parts)).catch((e) => warn(`Суд → ЛС ${nameOf(c.defendant)}: ${e.message}`));
+    }
+    const rd = record(c.defendant); rd.fined = (rd.fined || 0) + x.fine; saveRecord(c.defendant, rd);
+    const rp = record(c.plaintiff); rp.recovered = (rp.recovered || 0) + x.fine; saveRecord(c.plaintiff, rp);
+  }
+  if (freezeHours > 0 && c.defendant !== CLAUDE) {
+    x.until = courtFreeze(c.defendant, freezeHours, c.id);
+    api?.dm?.(c.defendant, courtFreezeLetter(c.id, freezeHours, x.until)).catch((e) => warn(`Суд → ЛС ${nameOf(c.defendant)}: ${e.message}`));
+  }
+  saveCase(c);
+  kv.set(`court:done:${c.id}`, c);
+  info(`⚖️ Дело №${c.id}: приговор исполнен — ${executionText(c).replace(/\*\*/g, '')}`);
+  const ch = api?.channel ? await api.channel(c.ch).catch(() => null) : null;
+  const txt = executionText(c);
+  if (ch && txt) await ch.send({ content: `⚖️ **Приговор по делу №${c.id} вступил в силу.** ${nameOf(c.defendant)}: ${txt.replace('✅ Исполнено: ', '')}.${x.fine ? ` Монеты переданы ${nameOf(c.plaintiff)} 🪙` : ''}`, allowedMentions: { parse: [] } }).catch(() => {});
+}
+
+/* ============================ картинка приговора ============================ */
+function renderVerdict(c) {
+  const W = 480, H = 270;
+  const r = new Raster(W, H, '#1a1410');
+  r.rect(0, 0, W, 34, '#3a2414');
+  r.text(`СУД КЛОДА - ДЕЛО #${c.id}${c.appeal ? ' - АПЕЛЛЯЦИЯ' : ''}`, W / 2, 10, { k: 2, color: '#ffd34d', shadow: '#000000', align: 'center' });
+  const judge = spriteCanvas(c.verdict === 'guilty' ? 'angry' : 'happy');
+  const jk = 4;
+  r.sprite(judge, 18, 50, jk);
+  // мантия-подпись и молоток
+  r.text('СУДЬЯ', 18 + (judge.w * jk) / 2, 50 + judge.h * jk + 6, { k: 1, color: '#a99d8f', align: 'center' });
+  const x0 = 40 + judge.w * jk;
+  let y = 50;
+  r.text(`ИСТЕЦ: ${nameOf(c.plaintiff)}`, x0, y, { k: 1, color: '#c9c1b6' }); y += 14;
+  r.text(`ОБВИНЯЕМЫЙ: ${nameOf(c.defendant)}`, x0, y, { k: 1, color: '#c9c1b6' }); y += 18;
+  y = r.para(`«${c.charge}»`, x0, y, { k: 1, maxWidth: W - x0 - 16, maxLines: 4, color: '#f3ebe1' }) + 8;
+  const fv = c.appeal?.prev.votes || c.votes;
+  const g = Object.values(fv).filter((v) => v === 'g').length, i = Object.values(fv).filter((v) => v === 'i').length;
+  r.text(`ПРИСЯЖНЫЕ: ${g} ВИНОВЕН / ${i} НЕВИНОВЕН`, x0, y, { k: 1, color: '#a99d8f' });
+  if (c.appeal) r.text(`АПЕЛЛЯЦИЯ: ${c.appeal.result === 'overturned' ? 'ПРИГОВОР ОТМЕНЕН' : 'ОСТАВЛЕН В СИЛЕ'} (${c.appeal.keep}:${c.appeal.over})`, x0, y + 24, { k: 1, color: c.appeal.result === 'overturned' ? '#ff8a1f' : '#a99d8f' });
+  const tot = Math.max(1, g + i), bw = W - x0 - 16;
+  r.rect(x0, y + 12, bw, 6, '#2f9a5a');
+  r.rect(x0, y + 12, Math.round((bw * g) / tot), 6, '#e23d3d');
+  // печать
+  const guilty = c.verdict === 'guilty';
+  const word = guilty ? 'ВИНОВЕН' : 'НЕВИНОВЕН';
+  const col = guilty ? '#e23d3d' : '#5ed38a';
+  const sw = Raster.textWidth(word, 4) + 28;
+  const sx = Math.round((W - sw) / 2), sy = H - 74;
+  r.frame(sx, sy, sw, 50, 3, col);
+  r.frame(sx + 6, sy + 6, sw - 12, 38, 1, col);
+  r.text(word, W / 2, sy + 11, { k: 4, color: col, align: 'center' });
+  const p = guilty && c.penalty;
+  if (p) r.text([p.fine && `ВЗЫСКАНИЕ ${p.fine}`, p.freezeHours && `АРЕСТ СЧЕТОВ ${p.freezeHours} Ч`].filter(Boolean).join(' / '), W / 2, H - 16, { k: 1, color: '#ffd34d', align: 'center' });
+  return r.png();
+}
+
+/* ============================ вид дела ============================ */
+function view(c) {
+  const g = Object.values(c.votes).filter((v) => v === 'g').length, i = Object.values(c.votes).filter((v) => v === 'i').length;
+  const until = `<t:${Math.floor(c.until / 1000)}:R>`;
+  const e = new EmbedBuilder().setTitle(`⚖️ Суд Клода · дело №${c.id}`)
+    .addFields(
+      { name: '🧑‍⚖️ Истец', value: nameOf(c.plaintiff), inline: true },
+      { name: '🫵 Обвиняемый', value: nameOf(c.defendant), inline: true },
+      { name: '📜 Обвинение', value: `> ${clip(c.charge, 300)}` },
+    );
+  if (claimOf(c)) e.addFields({ name: '💰 Иск', value: `взыскать **${claimOf(c)}** ${COIN}`, inline: true });
+  if (c.evidence) e.addFields({ name: '📎 Улика истца', value: `> ${clip(c.evidence, 300)}` });
+  if (c.phase !== 'defense') e.addFields({ name: '🛡️ Слово защиты', value: c.defense ? `> ${clip(c.defense, 400)}` : '_Обвиняемый хранил гордое молчание_' });
+  const comps = [];
+  if (c.phase === 'defense') {
+    e.setColor(0x62a8ff).setDescription(`**Слово защите!** ${nameOf(c.defendant)}, нажми «Защищаться» и оправдайся. Суд перейдёт к присяжным ${until}.`);
+    comps.push(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`ct:def:${c.id}`).setLabel('Защищаться').setEmoji('🛡️').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`ct:ev:${c.id}`).setLabel('Улика (истец)').setEmoji('📎').setStyle(ButtonStyle.Secondary).setDisabled(!!c.evidence),
+    ));
+  } else if (c.phase === 'jury') {
+    e.setColor(0xffd34d).setDescription(`**Присяжные, ваше слово!** Голосуют все, кроме истца и обвиняемого. Приговор ${until}.\nПроголосовало: **${g + i}** · последнее слово за судьёй Клодом — он может пойти против присяжных. Пошлину ${c.fee} ${COIN} поделят те, чей голос совпадёт с приговором`);
+    comps.push(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`ct:v:${c.id}:g`).setLabel('Виновен').setEmoji('⚖️').setStyle(ButtonStyle.Danger),
+      new ButtonBuilder().setCustomId(`ct:v:${c.id}:i`).setLabel('Невиновен').setEmoji('🕊️').setStyle(ButtonStyle.Success),
+    ));
+  } else if (c.phase === 'deliberating') {
+    e.setColor(0xa77bff).setDescription(`Присяжные: **${g}** — виновен, **${i}** — невиновен.\n*Судья удалился в совещательную комнату…* 🤔`);
+  } else if (c.phase === 'appeal' || c.phase === 'appeal-delib') {
+    const a = c.appeal;
+    const keep = Object.values(c.votes).filter((v) => v === 'k').length, over = Object.values(c.votes).filter((v) => v === 'o').length;
+    e.setTitle(`📣 Апелляция · дело №${c.id}`)
+      .addFields(
+        { name: `Решение первой инстанции: ${a.prev.verdict === 'guilty' ? '⚖️ виновен' : '🕊️ невиновен'}`, value: `> ${clip(a.prev.sentence, 300)}${a.prev.penalty ? `\n${penaltyLines(c, a.prev.penalty)}\n_(санкции приостановлены до решения коллегии)_` : ''}` },
+        { name: `📣 Жалоба (${nameOf(a.by)})`, value: `> ${clip(a.text, 400)}` },
+      );
+    if (a.objection) e.addFields({ name: `🗣️ Возражение (${nameOf(a.opp)})`, value: `> ${clip(a.objection, 300)}` });
+    if (c.phase === 'appeal') {
+      e.setColor(0xff8a1f).setDescription(`**Апелляционная коллегия!** Оставить приговор в силе или отменить? Голосуют все, кроме сторон. Решение ${until}.\nПроголосовало: **${keep + over}** · ${nameOf(a.opp)} может подать возражение`);
+      comps.push(new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`ct:av:${c.id}:k`).setLabel('Оставить в силе').setEmoji('🔒').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`ct:av:${c.id}:o`).setLabel('Отменить приговор').setEmoji('🔓').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`ct:ob:${c.id}`).setLabel('Возражение').setEmoji('🗣️').setStyle(ButtonStyle.Secondary).setDisabled(!!a.objection),
+      ));
+    } else e.setColor(0xa77bff).setDescription(`Коллегия: **${keep}** — оставить, **${over}** — отменить.\n*Верховный суд Клода изучает жалобу…* 🧐`);
+  } else {
+    const guilty = c.verdict === 'guilty';
+    const a = c.appeal;
+    const fv = a?.prev.votes || c.votes;
+    const fg = Object.values(fv).filter((v) => v === 'g').length, fi = Object.values(fv).filter((v) => v === 'i').length;
+    if (a) {
+      e.addFields(
+        { name: `📣 Жалоба (${nameOf(a.by)})`, value: `> ${clip(a.text, 300)}` },
+        ...(a.objection ? [{ name: `🗣️ Возражение (${nameOf(a.opp)})`, value: `> ${clip(a.objection, 200)}` }] : []),
+      );
+    }
+    const sanc = guilty && c.penalty
+      ? `\n\n**Санкции суда:**\n${penaltyLines(c)}\n${c.execution ? executionText(c) : appealOpen(c) ? `⏳ вступят в силу <t:${Math.floor(c.appealUntil / 1000)}:R>, если не будет апелляции` : '⏳ вступают в силу…'}`
+      : '';
+    e.setColor(guilty ? 0xe23d3d : 0x5ed38a)
+      .setDescription(a
+        ? `## 📣 ${a.result === 'overturned' ? 'Приговор ОТМЕНЁН' : 'Приговор оставлен В СИЛЕ'} → ${guilty ? '⚖️ ВИНОВЕН' : '🕊️ НЕВИНОВЕН'}\n${a.speech}\n\n**${guilty ? 'Приговор' : 'Решение'}:** ${c.sentence}${sanc}`
+        : `## ${guilty ? '⚖️ ВИНОВЕН' : '🕊️ НЕВИНОВЕН'}\n${c.speech}\n\n**${guilty ? 'Приговор' : 'Решение'}:** ${c.sentence}${sanc}`)
+      .setImage('attachment://verdict.png')
+      .setFooter({ text: a
+        ? `Первая инстанция: ${fg}:${fi} · апелляция: ${a.keep} — оставить, ${a.over} — отменить${a.overruled ? ' (⚖️ Верховный суд пошёл против коллегии)' : a.byJudge ? ' (решал судья)' : ''}${a.payout ? ` · ${a.payout}` : ''}`
+        : `Присяжные: ${g} — виновен, ${i} — невиновен${c.overruled ? ' · ⚖️ судья пошёл против присяжных' : c.byJudge ? ' · ничья, решал судья' : ''}${c.payout ? ` · ${c.payout}` : ''}${appealOpen(c) ? ` · проигравший может подать апелляцию (${APPEAL_FEE} монет)` : ''}` });
+    if (appealOpen(c)) {
+      comps.push(new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`ct:ap:${c.id}`).setLabel(`Апелляция · ${APPEAL_FEE}`).setEmoji('📣').setStyle(ButtonStyle.Secondary),
+      ));
+    }
+    return { content: '', embeds: [e], components: comps, files: [new AttachmentBuilder(renderVerdict(c), { name: 'verdict.png' })], attachments: [], allowedMentions: { parse: [] } };
+  }
+  return { content: '', embeds: [e], components: comps, attachments: [], allowedMentions: { parse: [] } };
+}
+
+/** Проигравшая сторона: при «виновен» — обвиняемый, при «невиновен» — истец */
+const loserOf = (c) => (c.verdict === 'guilty' ? c.defendant : c.plaintiff);
+const appealOpen = (c) => c.phase === 'done' && !c.appeal && c.appealUntil > Date.now() && loserOf(c) !== CLAUDE;
+
+/* ============================ ИИ ============================ */
+async function claudeDefense(c) {
+  try {
+    const res = await chat([
+      { role: 'system', content: 'Ты — Клод, пиксельный бот-друг. Тебя в шутку судят друзья в Discord. Напиши своё слово защиты: 2–3 предложения от первого лица, остроумно, с самоиронией, по-русски. Без кавычек.' },
+      { role: 'user', content: `Обвинение от ${nameOf(c.plaintiff)}: ${c.charge}${c.evidence ? `\nУлика: ${c.evidence}` : ''}` },
+    ], { temperature: 0.95, maxTokens: 250, timeoutMs: 15000, deadlineMs: 20000 });
+    return clip(res.text.replace(/\[\[[^\]]*\]\]/g, '').trim(), 500) || null;
+  } catch { return 'Ваша честь… то есть я… В общем, я невиновен, я просто пиксели 🥺'; }
+}
+
+async function judge(c, decided) {
+  const g = Object.values(c.votes).filter((v) => v === 'g').length, i = Object.values(c.votes).filter((v) => v === 'i').length;
+  const FB = {
+    innocent: { verdict: 'innocent', speech: 'Суд не нашёл достаточных доказательств. Обвиняемый свободен, а истцу рекомендовано выдохнуть.', sentence: 'Истец угощает обвиняемого чаем в знак примирения ☕' },
+    guilty: { verdict: 'guilty', speech: 'Суд изучил материалы дела и вынужден признать: виновен. Пиксели не врут.', sentence: 'Весь день отвечать на сообщения только с эмодзи 🫡' },
+  };
+  const fallback = FB[decided || (Math.random() < 0.5 ? 'guilty' : 'innocent')];
+  try {
+    const res = await chat([
+      { role: 'system', content: `Ты — Клод, судья суда друзей в Discord. Будь остроумным и театральным, но добрым: не оскорбляй и не унижай, никаких угроз здоровью и ничего опасного. Наказание в "sentence" — забавное и безобидное (например, «неделю называть всех „ваше величество“»).
+ПОСЛЕДНЕЕ СЛОВО ЗА ТОБОЙ. ${decided ? `Присяжные склоняются к «${decided === 'guilty' ? 'ВИНОВЕН' : 'НЕВИНОВЕН'}» — это совещательное мнение: учти его, но если считаешь, что присяжные ошиблись (слабое обвинение, сильная защита, явный сговор друзей), вынеси противоположный вердикт и объясни в речи, почему пошёл против присяжных.` : 'Голоса присяжных разделились поровну (или никто не голосовал) — реши сам.'} Взвешивай обвинение, улику и защиту по существу.
+${promptPenalty(c)}
+Отвечай строго JSON: {"verdict": "guilty" или "innocent", "speech": "речь судьи, 2–4 предложения, обыграй детали дела и слова защиты", "sentence": "одно предложение: шуточное наказание, если виновен, или что получает оправданный / что делать истцу, если невиновен", "fine": число, "freezeHours": число}` },
+      { role: 'user', content: `Истец: ${nameOf(c.plaintiff)}\nОбвиняемый: ${nameOf(c.defendant)}\nОбвинение: ${c.charge}\nТребование истца: ${claimOf(c) ? `взыскать ${claimOf(c)} монет` : 'не указано'}\nУлика истца: ${c.evidence || '—'}\nСлово защиты: ${c.defense || 'обвиняемый промолчал'}\nПрисяжные: ${g} — виновен, ${i} — невиновен.` },
+    ], { temperature: 0.9, maxTokens: 800, json: true, timeoutMs: 25000, deadlineMs: 40000 });
+    const j = parseJson(res.text);
+    if (!j?.speech || !j?.sentence) throw new Error('пустой приговор');
+    const verdict = j.verdict === 'guilty' ? 'guilty' : j.verdict === 'innocent' ? 'innocent' : decided || 'innocent';
+    return { verdict, speech: clip(String(j.speech).trim(), 900), sentence: clip(String(j.sentence).trim(), 300), fine: j.fine, freezeHours: j.freezeHours };
+  } catch (e) {
+    warn(`Суд: судья не ответил (${e.message})`);
+    // без ИИ: по иску — половина требования
+    return { ...fallback, fine: fallback.verdict === 'guilty' && claimOf(c) ? Math.ceil(claimOf(c) / 2) : 0, freezeHours: 0 };
+  }
+}
+
+/* ============================ ход дела ============================ */
+let api = null;
+async function editMessage(c, payload) {
+  if (!api?.channel) return;
+  const ch = await api.channel(c.ch).catch(() => null);
+  const m = ch && await ch.messages.fetch(c.msg).catch(() => null);
+  if (m) await m.edit(payload).catch((e) => warn(`Суд: не обновил дело №${c.id}: ${e.message}`));
+}
+
+function toJury(c) {
+  c.phase = 'jury';
+  c.until = Date.now() + JURY_MS;
+}
+
+const busy = new Set();
+async function finish(c) {
+  if (busy.has(c.id)) return;
+  busy.add(c.id);
+  try {
+    c.phase = 'deliberating';
+    saveCase(c);
+    await editMessage(c, view(c));
+    const g = Object.values(c.votes).filter((v) => v === 'g').length, i = Object.values(c.votes).filter((v) => v === 'i').length;
+    const decided = g > i ? 'guilty' : i > g ? 'innocent' : null;
+    const { fine, freezeHours, ...v } = await judge(c, decided);
+    Object.assign(c, v, { phase: 'done', byJudge: !decided, overruled: !!decided && v.verdict !== decided });
+    c.penalty = clampPenalty(c, { fine, freezeHours });
+    // пошлина — присяжным, угадавшим итоговый вердикт судьи, иначе Клоду
+    const winners = Object.entries(c.votes).filter(([, x]) => x === (c.verdict === 'guilty' ? 'g' : 'i')).map(([u]) => u);
+    if (winners.length && c.fee) {
+      const share = Math.floor(c.fee / winners.length);
+      if (share) for (const u of winners) addCoins(u, share, `суд: присяжный по делу №${c.id}`);
+      toPurse(c.fee - share * winners.length, 'суд', `дело №${c.id}`);
+      c.payout = share ? `присяжным, совпавшим с судьёй, по ${share} ${COIN}` : `пошлина ушла Клоду`;
+    } else if (c.fee) { toPurse(c.fee, 'суд', `дело №${c.id}`); c.payout = 'пошлина ушла Клоду'; }
+    // досье
+    const rd = record(c.defendant); rd[c.verdict === 'guilty' ? 'guilty' : 'innocent']++; rd.last = { id: c.id, verdict: c.verdict, charge: clip(c.charge, 80), sentence: c.sentence, ts: Date.now() }; saveRecord(c.defendant, rd);
+    const rp = record(c.plaintiff); rp.sued++; if (c.verdict === 'guilty') rp.won++; saveRecord(c.plaintiff, rp);
+    info(`⚖️ Дело №${c.id}: ${nameOf(c.defendant)} — ${c.verdict === 'guilty' ? 'виновен' : 'невиновен'} (${g}:${i})${c.overruled ? ' — судья против присяжных' : ''}`);
+    // 10 минут проигравший может подать апелляцию; дело пока остаётся в списке
+    c.appealUntil = loserOf(c) === CLAUDE ? 0 : Date.now() + APPEAL_WINDOW_MS;
+    c.until = c.appealUntil;
+    saveCase(c);
+    await editMessage(c, view(c));
+    kv.set(`court:done:${c.id}`, c);
+    if (!c.appealUntil) { // апелляции не будет (проиграл Клод) — сразу в силу
+      await execute(c);
+      await editMessage(c, view(c));
+      dropCase(c.id);
+    }
+  } finally { busy.delete(c.id); }
+}
+
+/* ============================ апелляция ============================ */
+async function supremeCourt(c, decided) {
+  const a = c.appeal;
+  const keep = Object.values(c.votes).filter((v) => v === 'k').length, over = Object.values(c.votes).filter((v) => v === 'o').length;
+  const flip = (v) => (v === 'guilty' ? 'innocent' : 'guilty');
+  const FB = {
+    upheld: { result: 'upheld', speech: 'Верховный суд Клода внимательно перечитал дело и не нашёл причин его пересматривать. Приговор остаётся в силе.', sentence: a.prev.sentence },
+    overturned: { result: 'overturned', speech: 'Верховный суд Клода признал жалобу убедительной. Решение первой инстанции отменяется!', sentence: flip(a.prev.verdict) === 'guilty' ? 'Весь день отвечать на сообщения только с эмодзи 🫡' : 'Оправдан полностью — истец приносит извинения и мем в подарок 🎁' },
+  };
+  const fallback = FB[decided || (Math.random() < 0.5 ? 'upheld' : 'overturned')];
+  try {
+    const res = await chat([
+      { role: 'system', content: `Ты — Клод, «Верховный суд» суда друзей в Discord. Рассматриваешь апелляцию на приговор. Будь остроумным и театральным, но добрым: никого не оскорбляй, шуточные наказания только безобидные и смешные.
+ПОСЛЕДНЕЕ СЛОВО ЗА ТОБОЙ. ${decided ? `Апелляционная коллегия склоняется к «${decided === 'upheld' ? 'ОСТАВИТЬ' : 'ОТМЕНИТЬ'}» — это совещательное мнение: учти его, но реши по существу жалобы и возражения; если коллегия ошиблась — поступи иначе и объясни почему.` : 'Голоса коллегии разделились поровну (или никто не голосовал) — реши сам.'}
+Если приговор отменяется, итог дела меняется на противоположный: ${a.prev.verdict === 'guilty' ? 'обвиняемый становится НЕВИНОВЕН' : 'обвиняемый становится ВИНОВЕН'}.
+${promptPenalty(c)}
+Санкции первой инстанции: ${a.prev.penalty ? `взыскание ${a.prev.penalty.fine}, заморозка ${a.prev.penalty.freezeHours} ч` : 'не было'}. Если приговор оставлен — можешь оставить их, смягчить или (по-доброму) усилить в пределах лимитов.
+Отвечай строго JSON: {"result": "upheld" или "overturned", "speech": "речь Верховного суда, 2–4 предложения, обыграй жалобу и возражение", "sentence": "одно предложение: итоговое наказание (если в итоге виновен) или что получает оправданный (если в итоге невиновен); если приговор оставлен — можно усилить старое наказание по-доброму", "fine": число, "freezeHours": число}` },
+      { role: 'user', content: `Истец: ${nameOf(c.plaintiff)}\nОбвиняемый: ${nameOf(c.defendant)}\nОбвинение: ${c.charge}\nТребование истца: ${claimOf(c) ? `взыскать ${claimOf(c)} монет` : 'не указано'}\nУлика: ${c.evidence || '—'}\nСлово защиты: ${c.defense || 'промолчал'}\nПриговор первой инстанции: ${a.prev.verdict === 'guilty' ? 'виновен' : 'невиновен'} — ${a.prev.sentence}\nРечь судьи: ${a.prev.speech}\nЖалоба (${nameOf(a.by)}): ${a.text}\nВозражение (${nameOf(a.opp)}): ${a.objection || '—'}\nКоллегия: ${keep} — оставить, ${over} — отменить.` },
+    ], { temperature: 0.9, maxTokens: 800, json: true, timeoutMs: 25000, deadlineMs: 40000 });
+    const j = parseJson(res.text);
+    if (!j?.speech || !j?.sentence) throw new Error('пустое решение');
+    return { result: j.result === 'overturned' ? 'overturned' : j.result === 'upheld' ? 'upheld' : decided || 'upheld', speech: clip(String(j.speech).trim(), 900), sentence: clip(String(j.sentence).trim(), 300), penalty: hasPenalty(j) ? { fine: j.fine, freezeHours: j.freezeHours } : null };
+  } catch (e) {
+    warn(`Апелляция: Верховный суд не ответил (${e.message})`);
+    return fallback;
+  }
+}
+
+async function finishAppeal(c) {
+  if (busy.has(c.id)) return;
+  busy.add(c.id);
+  try {
+    c.phase = 'appeal-delib';
+    saveCase(c);
+    await editMessage(c, view(c));
+    const a = c.appeal;
+    const keep = Object.values(c.votes).filter((v) => v === 'k').length, over = Object.values(c.votes).filter((v) => v === 'o').length;
+    const decided = keep > over ? 'upheld' : over > keep ? 'overturned' : null;
+    const v = await supremeCourt(c, decided);
+    Object.assign(a, { result: v.result, speech: v.speech, keep, over, byJudge: !decided, overruled: !!decided && v.result !== decided });
+    c.sentence = v.sentence;
+    if (v.result === 'overturned') {
+      c.verdict = a.prev.verdict === 'guilty' ? 'innocent' : 'guilty';
+      // досье: переписать итог первой инстанции
+      const rd = record(c.defendant);
+      if (a.prev.verdict === 'guilty') { rd.guilty = Math.max(0, rd.guilty - 1); rd.innocent++; } else { rd.innocent = Math.max(0, rd.innocent - 1); rd.guilty++; }
+      rd.last = { id: c.id, verdict: c.verdict, charge: clip(c.charge, 80), sentence: c.sentence, ts: Date.now(), appeal: true };
+      saveRecord(c.defendant, rd);
+      const rp = record(c.plaintiff); rp.won = Math.max(0, rp.won + (c.verdict === 'guilty' ? 1 : -1)); saveRecord(c.plaintiff, rp);
+      // жалоба удовлетворена — пошлину вернуть
+      addCoins(a.by, a.fee, `суд: апелляция по делу №${c.id} удовлетворена`);
+      a.payout = `пошлина ${a.fee} ${COIN} возвращена ${nameOf(a.by)}`;
+    } else {
+      const rd = record(c.defendant);
+      if (rd.last?.id === c.id) { rd.last.sentence = c.sentence; saveRecord(c.defendant, rd); }
+      const winners = Object.entries(c.votes).filter(([, x]) => x === 'k').map(([u]) => u);
+      const share = winners.length ? Math.floor(a.fee / winners.length) : 0;
+      if (share) for (const u of winners) addCoins(u, share, `суд: апелляционная коллегия, дело №${c.id}`);
+      toPurse(a.fee - share * winners.length, 'суд', `апелляция №${c.id}`);
+      a.payout = share ? `коллегии большинства по ${share} ${COIN}` : 'пошлина ушла Клоду';
+    }
+    // санкции: новые от Верховного суда, иначе (если оставлен) — прежние; при отмене обвинительного — снимаются
+    c.penalty = c.verdict !== 'guilty' ? null
+      : v.penalty ? clampPenalty(c, v.penalty)
+      : v.result === 'upheld' ? a.prev.penalty || null
+      : clampPenalty(c, { fine: claimOf(c) ? Math.ceil(claimOf(c) / 2) : 0, freezeHours: 0 });
+    c.phase = 'done';
+    info(`📣 Апелляция по делу №${c.id}: ${v.result === 'overturned' ? 'приговор отменён' : 'оставлен в силе'} (${keep}:${over})${a.overruled ? ' — против коллегии' : ''}`);
+    saveCase(c);
+    await execute(c);
+    await editMessage(c, view(c));
+    kv.set(`court:done:${c.id}`, c);
+    dropCase(c.id);
+  } finally { busy.delete(c.id); }
+}
+
+export async function courtTick(bot) {
+  api = bot;
+  const now = Date.now();
+  for (const c of Object.values(cases())) {
+    const stuck = (c.phase === 'deliberating' || c.phase === 'appeal-delib') && now - c.until > 60e3;
+    if (c.until > now && !stuck) continue;
+    if (c.phase === 'defense') { toJury(c); saveCase(c); await editMessage(c, view(c)); }
+    else if (c.phase === 'jury' || (c.phase === 'deliberating' && stuck)) await finish(c);
+    else if (c.phase === 'appeal' || (c.phase === 'appeal-delib' && stuck)) await finishAppeal(c);
+    else if (c.phase === 'done') { // окно апелляции закрылось — приговор вступает в силу
+      dropCase(c.id);
+      if (c.penalty && !c.execution) { await execute(c); dropCase(c.id); await editMessage(c, view(c)); }
+      else await editMessage(c, { components: [] });
+    }
+  }
+}
+
+/* ============================ команды ============================ */
+export const courtCommands = [
+  new SlashCommandBuilder().setName('court').setDescription('⚖️ Суд Клода: шуточный суд над другом — защита, присяжные, приговор')
+    .addSubcommand((s) => s.setName('иск').setDescription(`Подать иск (пошлина ${FEE} монет)`)
+      .addUserOption((o) => o.setName('подсудимый').setDescription('Кого судим (можно и Клода)').setRequired(true))
+      .addStringOption((o) => o.setName('обвинение').setDescription('В чём обвиняешь — например: «съел мою последнюю пиццу в майнкрафте»').setRequired(true).setMaxLength(200))
+      .addIntegerOption((o) => o.setName('взыскать').setDescription(`Сколько монет потребовать с виновного (до ${CLAIM_MAX}) — решит судья`).setMinValue(1).setMaxValue(CLAIM_MAX).setRequired(false)))
+    .addSubcommand((s) => s.setName('досье').setDescription('Судимости и выигранные иски')
+      .addUserOption((o) => o.setName('кто').setDescription('Чьё досье (по умолчанию — твоё)').setRequired(false))),
+].map((c) => c.toJSON());
+
+export async function onCourtCommand(it) {
+  if (it.commandName !== 'court') return false;
+  const sub = it.options.getSubcommand(false);
+  if (sub === 'досье') {
+    const u = it.options.getUser('кто') || it.user;
+    const id = u.id === it.client.user.id ? CLAUDE : u.id;
+    const r = record(id);
+    const e = new EmbedBuilder().setColor(0x8e5a33).setTitle(`🗂️ Досье: ${nameOf(id)}`)
+      .addFields(
+        { name: '⚖️ Признан виновным', value: String(r.guilty), inline: true },
+        { name: '🕊️ Оправдан', value: String(r.innocent), inline: true },
+        { name: '📜 Подал исков', value: `${r.sued} (выиграл ${r.won})`, inline: true },
+      );
+    if (r.fined || r.recovered) e.addFields({ name: '💰 Деньги по суду', value: `взыскано с него: **${r.fined || 0}** ${COIN} · отсудил: **${r.recovered || 0}** ${COIN}` });
+    if (r.last) e.addFields({ name: `Последнее дело — №${r.last.id}, ${r.last.verdict === 'guilty' ? 'виновен' : 'оправдан'} <t:${Math.floor(r.last.ts / 1000)}:R>`, value: `> ${r.last.charge}${r.last.verdict === 'guilty' ? `\n**Приговор:** ${r.last.sentence}` : ''}` });
+    const fz = bankFrozenBy(id);
+    if (fz) e.addFields({ name: '🧊 Под арестом', value: `счета заморожены по делу №${fz.case} до <t:${Math.floor(fz.until / 1000)}:f>` });
+    await it.reply({ embeds: [e], allowedMentions: { parse: [] } });
+    return true;
+  }
+  // иск
+  const target = it.options.getUser('подсудимый');
+  const charge = it.options.getString('обвинение').trim();
+  const isClaude = target.id === it.client.user.id;
+  const eph = (content) => it.reply({ content, flags: MessageFlags.Ephemeral });
+  if (target.id === it.user.id) return eph('Судить самого себя? Это уже к психологу, а не к Клоду 🙃').then(() => true);
+  if (target.bot && !isClaude) return eph('Ботов, кроме меня, суд не принимает 🤖').then(() => true);
+  const defendant = isClaude ? CLAUDE : target.id;
+  if (!isClaude && kv.get(`dnd:${target.id}`)) return eph(`${nameOf(target.id)} включил(а) «не беспокоить» — суд такие иски не принимает 🌙`).then(() => true);
+  const all = Object.values(cases()).filter((c) => c.phase !== 'done');
+  if (all.some((c) => c.ch === it.channelId)) return eph('В этом канале уже идёт заседание — дождись приговора ⏳').then(() => true);
+  if (all.some((c) => c.defendant === defendant)) return eph(`${nameOf(defendant)} уже под судом 👀`).then(() => true);
+  const last = kv.get(`court:cd:${it.user.id}`) || 0;
+  if (Date.now() - last < COOLDOWN_MS) return eph(`Новый иск можно подать <t:${Math.floor((last + COOLDOWN_MS) / 1000)}:R> ⏳`).then(() => true);
+  if (!spend(it.user.id, FEE, 'суд: госпошлина')) return eph(`Госпошлина — ${FEE} ${COIN}, а у тебя ${wallet(it.user.id).coins}.`).then(() => true);
+  kv.set(`court:cd:${it.user.id}`, Date.now());
+  const id = (kv.get('court:seq') || 0) + 1;
+  kv.set('court:seq', id);
+  const claim = it.options.getInteger('взыскать') || 0;
+  const c = { id, ch: it.channelId, msg: null, plaintiff: it.user.id, defendant, charge, claim, evidence: null, defense: null, phase: 'defense', until: Date.now() + DEFENSE_MS, votes: {}, fee: FEE, created: Date.now() };
+  if (isClaude) toJury(c);
+  const res = await it.reply({ ...view(c), content: isClaude ? '' : `<@${target.id}>, тебя вызывают в суд! ⚖️`, allowedMentions: { users: isClaude ? [] : [target.id] }, withResponse: true });
+  c.msg = res?.resource?.message?.id || (await it.fetchReply().catch(() => null))?.id;
+  saveCase(c);
+  info(`⚖️ Дело №${id}: ${nameOf(c.plaintiff)} против ${nameOf(defendant)}`);
+  if (isClaude) {
+    c.defense = await claudeDefense(c);
+    c.until = Date.now() + JURY_MS;
+    saveCase(c);
+    await it.editReply(view(c)).catch(() => {});
+  }
+  return true;
+}
+
+export async function onCourtComponent(it) {
+  const id = it.customId || '';
+  if (!id.startsWith('ct:')) return false;
+  const [, act, cid, arg] = id.split(':');
+  const c = cases()[cid];
+  const eph = (content) => it.reply({ content, flags: MessageFlags.Ephemeral });
+  if (!c) { await eph('Это дело уже закрыто 📁'); return true; }
+  api ||= { channel: (x) => it.client.channels.fetch(x) };
+  const uid = it.user.id;
+
+  if (act === 'def' && it.isButton()) {
+    if (uid !== c.defendant) return eph('Защищаться может только обвиняемый 🛡️').then(() => true);
+    if (c.phase !== 'defense') return eph('Время защиты вышло ⏳').then(() => true);
+    await it.showModal(new ModalBuilder().setCustomId(`ct:defm:${c.id}`).setTitle(`Защита по делу №${c.id}`).addComponents(
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('t').setLabel('Твоё слово защиты').setStyle(TextInputStyle.Paragraph).setMaxLength(400).setRequired(true).setPlaceholder('Ваша честь, это всё подстава…')),
+    ));
+    return true;
+  }
+  if (act === 'ev' && it.isButton()) {
+    if (uid !== c.plaintiff) return eph('Улику может приложить только истец 📎').then(() => true);
+    if (c.phase !== 'defense' || c.evidence) return eph('Улики больше не принимаются').then(() => true);
+    await it.showModal(new ModalBuilder().setCustomId(`ct:evm:${c.id}`).setTitle(`Улика по делу №${c.id}`).addComponents(
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('t').setLabel('Улика или свидетельство').setStyle(TextInputStyle.Paragraph).setMaxLength(300).setRequired(true)),
+    ));
+    return true;
+  }
+  if ((act === 'defm' || act === 'evm') && it.isModalSubmit()) {
+    if (c.phase !== 'defense') return eph('Поздно — суд уже перешёл к присяжным ⏳').then(() => true);
+    const t = it.fields.getTextInputValue('t').trim();
+    if (act === 'defm' && uid === c.defendant) { c.defense = t; toJury(c); }
+    else if (act === 'evm' && uid === c.plaintiff && !c.evidence) c.evidence = t;
+    saveCase(c);
+    if (it.message) await it.update(view(c));
+    else { await eph('Принято ✅'); await editMessage(c, view(c)); }
+    return true;
+  }
+  /* ---------- апелляция ---------- */
+  if (act === 'ap' && it.isButton()) {
+    if (!appealOpen(c)) return eph(c.appeal ? 'Апелляция по этому делу уже подана' : 'Срок подачи апелляции истёк ⏳').then(() => true);
+    if (uid !== loserOf(c)) return eph(`Апелляцию может подать только проигравшая сторона — ${nameOf(loserOf(c))} 📣`).then(() => true);
+    if (wallet(uid).coins < APPEAL_FEE) return eph(`Пошлина за апелляцию — ${APPEAL_FEE} ${COIN}, а у тебя ${wallet(uid).coins}.`).then(() => true);
+    await it.showModal(new ModalBuilder().setCustomId(`ct:apm:${c.id}`).setTitle(`Апелляция по делу №${c.id}`).addComponents(
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('t').setLabel(`Почему суд неправ? (пошлина ${APPEAL_FEE} монет)`).setStyle(TextInputStyle.Paragraph).setMaxLength(400).setRequired(true)
+        .setPlaceholder('Ваша честь, присяжные были подкуплены печеньками…')),
+    ));
+    return true;
+  }
+  if (act === 'apm' && it.isModalSubmit()) {
+    if (!appealOpen(c) || uid !== loserOf(c)) return eph('Апелляцию уже не подать ⏳').then(() => true);
+    if (!spend(uid, APPEAL_FEE, `суд: апелляция по делу №${c.id}`)) return eph(`Не хватает монет: пошлина ${APPEAL_FEE} ${COIN}.`).then(() => true);
+    const opp = uid === c.plaintiff ? c.defendant : c.plaintiff;
+    c.appeal = { by: uid, opp, text: it.fields.getTextInputValue('t').trim(), fee: APPEAL_FEE, objection: null, prev: { verdict: c.verdict, speech: c.speech, sentence: c.sentence, votes: c.votes, penalty: c.penalty || null } };
+    c.votes = {};
+    c.phase = 'appeal';
+    c.until = Date.now() + JURY_MS;
+    saveCase(c);
+    info(`📣 Апелляция по делу №${c.id} от ${nameOf(uid)}`);
+    if (it.message) await it.update(view(c)); else { await eph('Жалоба принята ✅'); await editMessage(c, view(c)); }
+    // если оппонент — Клод, он сам пишет возражение
+    if (opp === CLAUDE) {
+      c.appeal.objection = await claudeDefense({ ...c, charge: `${c.charge} (а теперь ${nameOf(uid)} обжалует приговор: ${c.appeal.text})` });
+      saveCase(c);
+      await editMessage(c, view(c));
+    } else {
+      it.channel?.send({ content: `<@${opp}>, ${nameOf(uid)} обжалует приговор по делу №${c.id}! Можешь подать возражение 🗣️`, allowedMentions: { users: [opp] } }).catch(() => {});
+    }
+    return true;
+  }
+  if (act === 'ob' && it.isButton()) {
+    if (c.phase !== 'appeal') return eph('Сейчас возражения не принимаются').then(() => true);
+    if (uid !== c.appeal.opp) return eph('Возражение может подать только вторая сторона 🗣️').then(() => true);
+    if (c.appeal.objection) return eph('Возражение уже подано').then(() => true);
+    await it.showModal(new ModalBuilder().setCustomId(`ct:obm:${c.id}`).setTitle(`Возражение по делу №${c.id}`).addComponents(
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('t').setLabel('Почему приговор справедлив?').setStyle(TextInputStyle.Paragraph).setMaxLength(300).setRequired(true)),
+    ));
+    return true;
+  }
+  if (act === 'obm' && it.isModalSubmit()) {
+    if (c.phase !== 'appeal' || uid !== c.appeal.opp || c.appeal.objection) return eph('Возражение уже не принять').then(() => true);
+    c.appeal.objection = it.fields.getTextInputValue('t').trim();
+    saveCase(c);
+    if (it.message) await it.update(view(c)); else { await eph('Принято ✅'); await editMessage(c, view(c)); }
+    return true;
+  }
+  if (act === 'av' && it.isButton()) {
+    if (c.phase !== 'appeal') return eph('Сейчас не время голосовать').then(() => true);
+    if (uid === c.plaintiff || uid === c.defendant) return eph('Стороны процесса не голосуют 🙅').then(() => true);
+    const prev = c.votes[uid];
+    c.votes[uid] = arg === 'o' ? 'o' : 'k';
+    saveCase(c);
+    await it.update(view(c));
+    await it.followUp({ content: `${prev ? 'Голос изменён' : 'Голос принят'}: **${arg === 'o' ? 'отменить приговор' : 'оставить в силе'}** 🤫`, flags: MessageFlags.Ephemeral }).catch(() => {});
+    return true;
+  }
+  if (act === 'v' && it.isButton()) {
+    if (c.phase !== 'jury') return eph('Сейчас не время голосовать').then(() => true);
+    if (uid === c.plaintiff || uid === c.defendant) return eph('Стороны процесса не голосуют 🙅').then(() => true);
+    const prev = c.votes[uid];
+    c.votes[uid] = arg === 'g' ? 'g' : 'i';
+    saveCase(c);
+    await it.update(view(c));
+    await it.followUp({ content: `${prev ? 'Голос изменён' : 'Голос принят'}: **${arg === 'g' ? 'виновен' : 'невиновен'}** 🤫`, flags: MessageFlags.Ephemeral }).catch(() => {});
+    return true;
+  }
+  return false;
+}
+
+/** Для тестов */
+export const __t = { judge, clampPenalty };

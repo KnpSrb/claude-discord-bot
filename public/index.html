@@ -1,0 +1,736 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f1a15">
+<meta name="mobile-web-app-capable" content="yes">
+<title>claude — панель</title>
+<link rel="icon" href="/sprites/happy.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<!--
+  4·A — нить
+
+      К Х С О Н А
+      Т О Э Т И П
+      Д Э З З С А
+      Ц Е З Х З Л
+      Р Щ М Ю И Ц
+      А Э У Я Ч В
+
+  Начни с левой верхней буквы и иди по стрелкам:
+      ↓ → → → ↑ → → ↓ ← ↓ → ↓
+
+  Вопрос, который получится, задай Клоду в личке.
+-->
+
+<!-- вход -->
+<section id="login" class="hidden">
+  <form class="login-card" id="loginForm">
+    <img class="px" src="/sprites/happy.png" alt="">
+    <h1>claude</h1>
+    <input type="password" id="pw" placeholder="Пароль панели" autocomplete="current-password" autofocus>
+    <button class="btn primary" style="width:100%;margin-top:10px">Войти</button>
+    <div class="err" id="loginErr"></div>
+    <p class="hint" style="margin-top:14px">Друзья: напишите <b>/panel</b> в Discord — Клод пришлёт личную ссылку для входа, пароль не нужен.</p>
+  </form>
+</section>
+
+<div id="app" class="hidden">
+  <aside>
+    <div class="brand">
+      <img class="px" id="sideSprite" src="/sprites/neutral.png" alt="">
+      <div><b>claude</b><small id="sideMood">…</small></div>
+    </div>
+    <nav>
+      <a href="#me" data-page="me" id="navMe" class="hidden"><span class="ic">🙋</span><span class="lbl">Мой профиль</span></a>
+      <a href="#overview" data-page="overview"><span class="ic">🏠</span><span class="lbl">Обзор</span></a>
+      <a href="#mood" data-page="mood"><span class="ic">🎭</span><span class="lbl">Настроение</span></a>
+      <a href="#users" data-page="users"><span class="ic">👥</span><span class="lbl">Пользователи</span></a>
+      <a href="#social" data-page="social"><span class="ic">🕸️</span><span class="lbl">Связи</span></a>
+      <a href="#levels" data-page="levels"><span class="ic">🏆</span><span class="lbl">Уровни</span></a>
+      <a href="#fun" data-page="fun"><span class="ic">🎁</span><span class="lbl">Развлечения</span></a>
+      <a href="#economy" data-page="economy"><span class="ic">💰</span><span class="lbl">Экономика</span></a>
+      <a href="#voicemod" data-page="voicemod" data-admin><span class="ic">🎙️</span><span class="lbl">Войс</span></a>
+      <a href="#thoughts" data-page="thoughts" data-admin><span class="ic">🧠</span><span class="lbl">Мысли Клода</span></a>
+      <a href="#log" data-page="log"><span class="ic">💬</span><span class="lbl">Чат-лог</span></a>
+      <a href="#test" data-page="test" data-admin><span class="ic">🧪</span><span class="lbl">Тест-чат</span></a>
+      <a href="#settings" data-page="settings" data-admin><span class="ic">⚙️</span><span class="lbl">Настройки</span></a>
+    </nav>
+    <div class="side-foot">
+      <div><span class="dot" id="sideDot"></span><span id="sideStatus">не в сети</span></div>
+      <div class="hint hidden" id="viewerNote">👀 Режим просмотра</div>
+      <button class="btn sm" id="logout">Выйти</button>
+    </div>
+  </aside>
+
+  <main>
+    <!-- ОБЗОР -->
+    <section data-view="overview">
+      <div class="page-head"><h2>Обзор</h2><span class="muted small" id="ovUpdated"></span></div>
+      <div class="grid g3" style="margin-bottom:16px">
+        <div class="card span2">
+          <h3>Настроение</h3>
+          <div class="mood-hero">
+            <img class="px" id="ovSprite" src="/sprites/neutral.png" alt="">
+            <div style="flex:1;min-width:0">
+              <div class="mood-name" id="ovMoodName">…</div>
+              <div class="bars" id="ovBars"></div>
+              <div class="hint" style="margin-top:8px" id="ovReason"></div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Бот</h3>
+          <div id="ovBot" class="grid" style="gap:8px"></div>
+        </div>
+      </div>
+      <div class="grid g4" id="ovTiles" style="margin-bottom:16px"></div>
+      <div class="card" style="margin-bottom:16px">
+        <h3>⛽ Лимиты ИИ сегодня</h3>
+        <div id="ovUsage" class="grid g3"></div>
+        <div class="hint" style="margin-top:8px">Лимиты примерные: у OpenRouter бесплатно ~50 запросов в сутки на аккаунт, у Gemini и Groq — порядка 1000 в сутки на модель. Счётчик обнуляется в полночь по UTC.</div>
+      </div>
+      <div class="grid g2">
+        <div class="card">
+          <h3>Настроение за 24 часа</h3>
+          <canvas class="chart" id="ovChart"></canvas>
+          <div class="legend"><span><i style="background:var(--accent)"></i>радость</span><span><i style="background:var(--blue)"></i>энергия</span><span><i style="background:var(--bad)"></i>раздражение</span><span><i style="background:var(--good)"></i>общительность</span></div>
+        </div>
+        <div class="card">
+          <h3>Журнал</h3>
+          <div class="log" id="ovLog"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- НАСТРОЕНИЕ -->
+    <section data-view="mood">
+      <div class="page-head"><h2>Настроение</h2></div>
+      <div class="grid g2" style="margin-bottom:16px">
+        <div class="card">
+          <h3>Текущее состояние</h3>
+          <div class="mood-hero" style="margin-bottom:14px">
+            <img class="px" id="mdSprite" src="/sprites/neutral.png" alt="" style="width:110px">
+            <div><div class="mood-name" id="mdName">…</div><div class="hint" id="mdReason"></div></div>
+          </div>
+          <div class="grid" style="gap:12px" id="mdSliders"></div>
+          <div class="row" style="margin-top:14px">
+            <button class="btn primary" id="mdApply">Применить</button>
+            <label class="check"><input type="checkbox" id="mdLock"> Заморозить настроение</label>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <span class="hint">Быстро:</span>
+            <button class="btn sm" data-preset="happy">😊 Порадовать</button>
+            <button class="btn sm" data-preset="angry">😠 Разозлить</button>
+            <button class="btn sm" data-preset="sleepy">😴 Усыпить</button>
+            <button class="btn sm" data-preset="sad">😢 Расстроить</button>
+            <button class="btn sm" data-preset="reset">↺ Сбросить</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Темперамент</h3>
+          <p class="hint" style="margin-top:-6px">К этим значениям настроение возвращается со временем. Суточный ритм делает Клода сонным ночью.</p>
+          <div class="grid" style="gap:12px" id="mdPersonality"></div>
+          <div class="form-grid" style="margin-top:12px">
+            <label class="check"><input type="checkbox" data-path="personality.circadian"> Суточный ритм</label>
+            <label class="f"><span>Часовой пояс</span><input type="text" data-path="personality.timezone" placeholder="Europe/Moscow"></label>
+          </div>
+          <button class="btn primary" style="margin-top:14px" id="mdSavePers">Сохранить темперамент</button>
+        </div>
+      </div>
+      <div class="card" style="margin-bottom:16px">
+        <h3>🕒 Расписание настроения</h3>
+        <p class="hint" style="margin-top:-6px">В эти часы базовая радость и энергия сдвигаются. Например: утром бодрый, вечером ленивый. Время — по часовому поясу из темперамента.</p>
+        <div id="mdSchedule"></div>
+        <div class="row" style="margin-top:10px" data-admin>
+          <button class="btn sm" id="mdSchedAdd">+ Добавить период</button>
+          <button class="btn sm primary" id="mdSchedSave">Сохранить расписание</button>
+        </div>
+      </div>
+      <div class="card" style="margin-bottom:16px">
+        <h3>История настроения</h3>
+        <div class="row" style="margin-bottom:8px">
+          <select id="mdHours" style="width:auto"><option value="6">6 часов</option><option value="24" selected>24 часа</option><option value="72">3 дня</option><option value="168">неделя</option></select>
+        </div>
+        <canvas class="chart" id="mdChart"></canvas>
+        <div class="legend"><span><i style="background:var(--accent)"></i>радость</span><span><i style="background:var(--blue)"></i>энергия</span><span><i style="background:var(--bad)"></i>раздражение</span><span><i style="background:var(--good)"></i>общительность</span></div>
+      </div>
+      <div class="card">
+        <h3>Пиксельный Клод</h3>
+        <p class="hint" style="margin-top:-6px">Эти картинки бот прикрепляет к ответам — сам по метке ИИ или случайно по текущему настроению.</p>
+        <div class="sprites" id="mdSprites"></div>
+      </div>
+    </section>
+
+    <!-- ПОЛЬЗОВАТЕЛИ -->
+    <section data-view="users">
+      <div class="page-head"><h2>Пользователи</h2><input type="text" id="usSearch" placeholder="Поиск…" style="max-width:240px"></div>
+      <div class="card" style="margin-bottom:16px" data-admin>
+        <h3>🧠 Прогнать весь чат через нейронку</h3>
+        <p class="hint" style="margin-top:-6px">Бот выкачает всю историю каналов из Discord, а ИИ прочитает сообщения каждого человека по всей истории и составит описание и список фактов.</p>
+        <div class="row">
+          <label class="check"><input type="checkbox" id="anHistory" checked> Сначала выкачать всю историю из Discord</label>
+          <label class="f" style="display:flex;align-items:center;gap:8px"><span>Глубина</span>
+            <select id="anChunks" style="width:auto">
+              <option value="1">быстро — 1 запрос на человека</option>
+              <option value="3" selected>нормально — до 3</option>
+              <option value="6">глубоко — до 6</option>
+            </select></label>
+          <button class="btn primary" id="anStart">Запустить</button>
+        </div>
+        <div class="hint" id="anEstimate" style="margin-top:8px"></div>
+        <div id="anProgress" class="hidden" style="margin-top:10px">
+          <div class="bar" style="grid-template-columns:1fr 60px"><div class="track"><div class="fill" id="anFill" style="width:0%"></div></div><span class="num" id="anPct"></span></div>
+          <div class="hint" id="anText" style="margin-top:6px"></div>
+        </div>
+      </div>
+      <div class="card table-wrap">
+        <table>
+          <thead><tr><th>Имя</th><th>Сообщений</th><th>Доля в чате</th><th>Отношение</th><th>Фактов</th><th>Был</th></tr></thead>
+          <tbody id="usBody"></tbody>
+        </table>
+        <div class="hint" id="usEmpty" style="padding:14px">Пока никого — бот запомнит людей, как только они напишут в чат.</div>
+      </div>
+    </section>
+
+    <!-- КАРТОЧКА ПОЛЬЗОВАТЕЛЯ -->
+    <section data-view="user">
+      <div class="page-head"><a href="#users" class="btn sm">← Все пользователи</a></div>
+      <div id="uContent"></div>
+    </section>
+
+    <!-- СВЯЗИ -->
+    <section data-view="social">
+      <div class="page-head"><h2>Связи</h2><span class="hint">Кто с кем общается: ответ на сообщение = +3, реплики подряд в разговоре = +1</span></div>
+      <div class="card" style="margin-bottom:16px">
+        <h3>Карта общения</h3>
+        <canvas id="grCanvas" style="width:100%;height:520px;display:block;cursor:grab;touch-action:none"></canvas>
+        <div class="hint">Размер кружка — сколько человек пишет, толщина линии — насколько много общаются. Цвет обводки — отношение Клода: зелёный — друг, красный — недолюбливает. Кружки можно таскать мышкой.</div>
+      </div>
+      <div class="grid g2">
+        <div class="card"><h3>Самые крепкие пары</h3><div id="grPairs"></div></div>
+        <div class="card"><h3>Облако слов всего чата</h3><div class="cloud" id="grCloud"></div></div>
+      </div>
+      <div class="grid g2" style="margin-top:16px">
+        <div class="card"><h3>🔊 Сейчас в войсе</h3><div id="vcNow"></div></div>
+        <div class="card"><h3>🎧 Жители войса за неделю</h3><div id="vcTop"></div></div>
+      </div>
+    </section>
+
+    <!-- УРОВНИ -->
+    <section data-view="levels">
+      <div class="page-head"><h2>Уровни</h2><span class="hint">XP за сообщения (не чаще раза в 30 секунд). Команды в Discord: /rank, /top, /quiz</span></div>
+      <div class="grid g2">
+        <div class="card"><h3>Таблица лидеров</h3><div id="lvTable"></div></div>
+        <div class="card"><h3>Ачивки</h3><div id="lvAch"></div></div>
+      </div>
+    </section>
+
+    <!-- ЛОГ -->
+    <!-- ЭКОНОМИКА -->
+    <section data-view="economy">
+      <div class="page-head"><h2>Экономика</h2>
+        <div class="row"><select id="ecDays" style="width:auto"><option value="7">7 дней</option><option value="30" selected>30 дней</option><option value="90">90 дней</option></select>
+        <button class="btn sm" id="ecRefresh">↻ Обновить</button></div>
+      </div>
+      <div class="grid g4" id="ecTiles" style="margin-bottom:16px"></div>
+      <div class="grid g2" style="margin-bottom:16px">
+        <div class="card"><h3>📈 Приход и расход монет по дням</h3><canvas class="chart" id="ecFlowChart"></canvas>
+          <div class="legend"><span><i style="background:var(--good)"></i>пришло</span><span><i style="background:var(--bad)"></i>ушло</span><span><i style="background:var(--warn)"></i>итог дня</span></div></div>
+        <div class="card"><h3>💰 Всего монет на руках</h3><canvas class="chart" id="ecSupplyChart"></canvas>
+          <div class="hint" id="ecSupplyHint"></div></div>
+      </div>
+      <div class="grid g3" style="margin-bottom:16px">
+        <div class="card"><h3>🔁 Откуда приходят и куда уходят</h3><div id="ecCats"></div></div>
+        <div class="card"><h3>⚖️ Распределение богатства</h3><div id="ecDist"></div></div>
+        <div class="card"><h3>🛒 Магазин</h3><div id="ecShop"></div></div>
+      </div>
+      <div class="card" style="margin-bottom:16px">
+        <h3>👥 Люди</h3>
+        <div class="table-wrap"><table id="ecUsers"></table></div>
+      </div>
+      <div class="card" style="margin-bottom:16px">
+        <h3>🎰 Казино: теория и реальность</h3>
+        <p class="hint" style="margin-top:-6px">«Отдача» — сколько монет в среднем возвращается со 100 поставленных. Меньше 100 — автомат понемногу «сжигает» монеты, это держит экономику от раздувания. Теория посчитана точным перебором всех комбинаций; реальная — по всем сыгранным ставкам (на малом числе игр сильно скачет).</p>
+        <div class="casino-grid" id="ecMachines"></div>
+        <div class="table-wrap" style="margin-top:14px"><table id="ecCasino"></table></div>
+      </div>
+      <div class="grid g2" style="margin-bottom:16px">
+        <div class="card"><h3>🎲 Казино по дням: ставки и выигрыши</h3><canvas class="chart" id="ecCasinoChart"></canvas>
+          <div class="legend"><span><i style="background:var(--accent)"></i>поставлено</span><span><i style="background:var(--good)"></i>выиграно</span></div></div>
+        <div class="card"><h3>🏆 Самые крупные выигрыши</h3><div id="ecBigWins"></div></div>
+      </div>
+      <div class="grid g2" style="margin-bottom:16px">
+        <div class="card"><h3>🎟️ Лотерея</h3><div id="ecLottery"></div></div>
+        <div class="card"><h3>🎰 Последние игры</h3><div id="ecPlays" class="ec-scroll"></div></div>
+      </div>
+      <div class="card" style="margin-bottom:16px"><div id="ecFinance"></div></div>
+      <div class="card"><h3>🧾 Последние операции <span class="hint">(без монет за сообщения)</span></h3><div id="ecRecent" class="ec-scroll"></div></div>
+    </section>
+
+    <!-- РАЗВЛЕЧЕНИЯ -->
+    <section data-view="fun">
+      <div class="page-head"><h2>Развлечения</h2><span class="hint" id="funHint"></span></div>
+      <div class="grid g3" style="margin-bottom:16px">
+        <div class="card">
+          <h3>👕 Наряд Клода</h3>
+          <img class="px" id="funSprite" alt="" style="width:100%;max-width:220px;display:block;margin:0 auto 10px">
+          <div id="funOutfit" class="hint"></div>
+          <div id="funOutfitAdmin" data-admin style="margin-top:12px;display:grid;gap:8px"></div>
+        </div>
+        <div class="card"><h3>🪙 Богачи</h3><div id="funRich"></div></div>
+        <div class="card"><h3>🎂 Дни рождения</h3><div id="funBdays"></div></div>
+      </div>
+      <div class="grid g2" style="margin-bottom:16px">
+        <div class="card"><h3>⭐ Стена славы</h3><div id="funStars"></div></div>
+        <div class="card">
+          <h3>🟩 Слово дня — рейтинг</h3><div id="funWordle"></div>
+          <h3 style="margin-top:16px">🛒 Магазин</h3><div id="funShop"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>🎁 Wrapped</h3>
+        <p class="hint" style="margin-top:-6px">Итоги года на сегодня. 31 декабря Клод сам опубликует финальные — для сервера и для каждого. Личный Wrapped — в карточке человека или командой /wrapped.</p>
+        <button class="btn sm" id="funWrappedBtn">Показать итоги сервера</button>
+        <div id="funWrapped" style="margin-top:12px"></div>
+      </div>
+    </section>
+
+    <!-- ГОЛОСОВАЯ МОДЕРАЦИЯ -->
+    <section data-view="voicemod">
+      <div class="page-head"><h2>Голосовая модерация</h2>
+        <div class="row"><label class="check"><input type="checkbox" id="vmLive" checked> Live</label><button class="btn sm" id="vmRefresh">↻ Обновить</button></div>
+      </div>
+      <p class="hint" style="margin:-12px 0 16px">Клод слушает войс: речь распознаётся локально (Vosk), оскорбления ищет свой алгоритм, нейронка — только для спорных фраз и перед отстранением. Звук не хранится, текст реплик — для отладки.</p>
+      <div class="grid g4" id="vmTiles"></div>
+      <div class="grid g2" style="margin-top:16px">
+        <div class="card" id="vmStatus"></div>
+        <div class="card">
+          <h3>🧪 Проверить фразу</h3>
+          <p class="hint" style="margin-top:-6px">Как алгоритм оценит реплику. Никого не наказывает.</p>
+          <div class="row"><input type="text" id="vmTestText" placeholder="например: ну ты и урод" style="flex:1"><label class="check"><input type="checkbox" id="vmTestAi"> + нейронка</label><button class="btn sm primary" id="vmTestBtn">Проверить</button></div>
+          <div id="vmTestOut" style="margin-top:10px"></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <h3>🎤 Проверить распознавание своим голосом</h3>
+        <p class="hint" style="margin-top:-6px">Запиши фразу (до 30 с) или загрузи аудиофайл — звук пройдёт тот же путь, что в войсе (фильтр, 16 кГц, выравнивание громкости), и его распознают все установленные движки. Ничего не сохраняется и никого не наказывает.</p>
+        <div class="row" style="gap:10px;align-items:center">
+          <button class="btn primary" id="vmRecBtn">🎤 Записать</button>
+          <span id="vmRecTime" class="hint">0.0 с</span>
+          <div style="flex:1;max-width:220px;height:8px;background:var(--card2);border-radius:4px;overflow:hidden"><div id="vmRecLvl" style="height:100%;width:0;background:var(--good);transition:width .08s"></div></div>
+          <label class="btn sm" style="cursor:pointer">📁 Файл<input type="file" id="vmRecFile" accept="audio/*,video/*" class="hidden"></label>
+        </div>
+        <div id="vmRecOut" style="margin-top:12px"></div>
+      </div>
+      <div class="grid g2" style="margin-top:16px">
+        <div class="card" id="vmCfg"></div>
+        <div class="card"><h3>⚠️ Нарушения за сутки</h3><div id="vmStrikes"></div><h3 style="margin-top:14px">📋 Наказания</h3><div id="vmLog"></div></div>
+      </div>
+      <div class="card" id="cmCard" style="margin-top:16px">
+        <h3>💬 Травля Клода и незаконное в текстовом чате</h3>
+        <p class="hint" style="margin-top:-6px">Оскорбление в адрес Клода (упоминание, ответ ему, «клод/бот» рядом с обзывательством) даёт очки: обычное 1, грубое 1,5; очки тают вдвое за 30 мин. Набрал порог — предупреждение, после него ещё — тайм-аут в Discord (повторно за сутки — дольше). Перед тайм-аутом нейронка проверяет, что это правда травля, а не шутка.</p>
+        <div class="grid g2"><div id="cmCfg"></div><div><h3 style="margin-top:0">Сейчас под наблюдением</h3><div id="cmActive"></div></div></div>
+        <h3 style="margin-top:12px">🔍 Проверить историю чата</h3>
+        <p class="hint" style="margin-top:-6px">Ищет запрещёнку и травлю Клода в последних сообщениях. Сам никого не наказывает — решаешь ты: тайм-аут или «ок».</p>
+        <div class="row"><span>Последние</span><input type="number" id="cmScanN" value="250" min="10" max="2000" style="width:90px"><span>сообщений</span><button class="btn sm primary" id="cmScanBtn">🔍 Проверить</button></div>
+        <div id="cmScanOut" style="margin-top:10px"></div>
+        <h3 style="margin-top:12px">Журнал</h3><div id="cmLog"></div>
+      </div>
+      <div class="card" id="mgCard" style="margin-top:16px">
+        <h3>🎞️ Гифки в ЛС</h3>
+        <p class="hint" style="margin-top:-6px">Клод рисует их сам и прикладывает к ЛС модерации: каждый раз — случайный вариант анимации и стиль. <span id="mgTotal"></span></p>
+        <div class="row" style="flex-wrap:wrap;gap:8px">
+          <select id="mgKind" style="width:auto"></select><select id="mgVariant" style="width:auto"></select><select id="mgStyle" style="width:auto"></select>
+          <span>счётчик</span><input type="number" id="mgK" value="7" min="0" max="10" style="width:60px">
+          <input id="mgSub" placeholder="подпись снизу (две строки — через |)" style="flex:1;min-width:180px">
+        </div>
+        <div class="row" style="margin-top:8px;gap:8px">
+          <button class="btn sm primary" id="mgShow">🎲 Показать</button>
+          <button class="btn sm" id="mgAllV">Все варианты</button>
+          <button class="btn sm" id="mgAllS">Все стили</button>
+        </div>
+        <div id="mgOut" style="margin-top:10px"></div>
+      </div>
+      <div class="card" id="bwCard" style="margin-top:16px">
+        <h3>🚫 Бан-ворды</h3>
+        <p class="hint" style="margin-top:-6px">Слуры (национальность, ориентация), нацистские лозунги и вся тема войны на Украине. Обычный мат не считается. Работает в чате (и при правке сообщения) и в войсе; в сообщениях пишется, за какое слово. Находки видно в «Проверить историю чата».</p>
+        <div id="bwCfg"></div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="page-head" style="margin-bottom:8px"><h3 style="margin:0">🗣️ Реплики</h3>
+          <div class="row">
+            <select id="vmFilter" style="width:auto"><option value="all">все</option><option value="flagged">с вердиктом</option><option value="hit">нарушения</option><option value="grey">спорные</option><option value="punished">наказанные</option><option value="empty">нераспознанные</option></select>
+            <input type="text" id="vmSearch" placeholder="Поиск по тексту / имени" style="width:200px">
+            <button class="btn sm danger" id="vmClearJournal">Очистить журнал</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="vmUtt"></table></div>
+        <button class="btn sm" id="vmMore" style="margin-top:10px">Загрузить раньше</button>
+      </div>
+    </section>
+
+    <!-- МЫСЛИ -->
+    <section data-view="thoughts">
+      <div class="page-head"><h2>Мысли Клода</h2><button class="btn sm" id="thRefresh">↻ Обновить</button></div>
+      <p class="hint" style="margin:-12px 0 16px">Почему Клод ответил, что вспомнил о человеке, в каком был настроении и какой именно текст ушёл в нейросеть.</p>
+      <div class="thoughts">
+        <div class="card th-list" id="thList"></div>
+        <div class="card th-view" id="thView"><span class="hint">Выбери ответ в списке</span></div>
+      </div>
+    </section>
+
+    <section data-view="log">
+      <div class="page-head"><h2>Чат-лог</h2>
+        <div class="row">
+          <select id="lgChannel" style="width:auto"></select>
+          <input type="text" id="lgSearch" placeholder="Поиск по тексту" style="width:200px">
+          <label class="check"><input type="checkbox" id="lgLive" checked> Live</label>
+        </div>
+      </div>
+      <div class="card"><div class="msgs" id="lgList"></div>
+        <button class="btn sm" id="lgMore" style="margin-top:10px">Загрузить раньше</button></div>
+    </section>
+
+    <!-- ТЕСТ -->
+    <section data-view="test">
+      <div class="page-head"><h2>Тест-чат</h2><span class="hint">Поговори с ботом прямо отсюда — работает даже без Discord. Использует ту же память и настроение.</span></div>
+      <div class="grid g2">
+        <div class="card chat">
+          <div class="chat-log" id="tcLog"></div>
+          <div class="hint hidden" id="tcAttached"></div>
+          <form id="tcForm">
+            <input type="text" id="tcName" value="Админ" style="width:110px" title="Твоё имя в тесте">
+            <label class="btn" title="Приложить картинку" style="display:grid;place-items:center">🖼️<input type="file" id="tcFile" accept="image/*" hidden></label>
+            <input type="text" id="tcText" placeholder="Напиши Клоду…" autocomplete="off">
+            <button class="btn primary">→</button>
+          </form>
+        </div>
+        <div class="card">
+          <h3>🖼️ Мем-генератор</h3>
+          <div class="form-grid">
+            <label class="f"><span>Текст сверху</span><input type="text" id="mmTop" value="Когда написал 10 сообщений подряд"></label>
+            <label class="f"><span>Текст снизу</span><input type="text" id="mmBottom" value="а Клод ответил одним"></label>
+            <label class="f"><span>Эмоция</span><select id="mmMood"></select></label>
+          </div>
+          <img id="mmImg" alt="мем" style="width:100%;max-width:360px;margin-top:12px;border-radius:10px;image-rendering:pixelated">
+          <p class="hint">В Discord: <b>/meme</b> — Клод придумает мем по чату сам, или <b>/meme текст: верх | низ</b>.</p>
+        </div>
+        <div class="card"><h3>Что ушло в модель</h3><p class="hint">Системный промпт и контекст последнего ответа.</p><pre class="prompt" id="tcPrompt">—</pre></div>
+      </div>
+    </section>
+
+    <!-- НАСТРОЙКИ -->
+    <section data-view="settings">
+      <div class="page-head"><h2>Настройки</h2><button class="btn primary" id="stSave">Сохранить</button></div>
+      <div class="grid" style="gap:16px">
+        <div class="card">
+          <h3>🤖 ИИ (бесплатный API)</h3>
+          <div class="form-grid">
+            <label class="f"><span>Провайдер</span><select data-path="ai.provider" id="stProvider"></select></label>
+            <label class="f"><span>Адрес API</span><input type="text" data-path="ai.baseUrl"></label>
+            <label class="f"><span>API-ключ <span id="stKeyState" class="hint"></span></span><input type="password" id="stKey" placeholder="оставь пустым, чтобы не менять" autocomplete="off"></label>
+            <label class="f"><span>Модель</span><input type="text" data-path="ai.model" list="stModels"><datalist id="stModels"></datalist></label>
+            <label class="f"><span>Резервные модели (через запятую)</span><input type="text" data-path="ai.fallbackModels" data-type="list"></label>
+            <label class="f"><span>Температура <b data-out="ai.temperature"></b></span><input type="range" min="0" max="1.5" step="0.05" data-path="ai.temperature" data-type="num"></label>
+            <label class="f"><span>Макс. токенов ответа</span><input type="number" min="50" max="4000" data-path="ai.maxTokens" data-type="num"></label>
+            <label class="f"><span>Параллельных запросов</span><input type="number" min="1" max="8" data-path="ai.maxConcurrent" data-type="num"></label>
+          </div>
+          <h3 style="margin-top:18px">🔁 Резервные провайдеры</h3>
+          <p class="hint" style="margin-top:-6px">Если у основного провайдера кончился лимит или все модели молчат, бот сам переходит сюда.</p>
+          <div class="form-grid">
+            <label class="f"><span>Ключ Google Gemini <span class="hint" id="stKeyGemini"></span></span><input type="password" id="stGeminiKey" placeholder="оставь пустым, чтобы не менять" autocomplete="off"></label>
+            <label class="f"><span>Ключ Groq <span class="hint" id="stKeyGroq"></span></span><input type="password" id="stGroqKey" placeholder="оставь пустым, чтобы не менять" autocomplete="off"></label>
+          </div>
+          <div class="hint" id="stChain" style="margin-top:8px"></div>
+          <div class="row" style="margin-top:12px">
+            <a id="stKeyLink" target="_blank" rel="noopener">Получить бесплатный ключ ↗</a>
+            <button class="btn sm" id="stLoadModels">Загрузить список моделей</button>
+            <button class="btn sm" id="stTest">Проверить подключение</button>
+            <span class="hint" id="stTestOut"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>💬 Когда отвечать</h3>
+          <div class="form-grid">
+            <label class="f"><span>Режим</span>
+              <select data-path="reply.mode">
+                <option value="all">Отвечать на каждое сообщение</option>
+                <option value="smart">Умный (упоминания + иногда сам)</option>
+                <option value="mention">Только когда зовут / отвечают</option>
+              </select></label>
+            <label class="f"><span>Склеивать сообщения подряд, мс</span><input type="number" min="0" max="15000" step="250" data-path="reply.debounceMs" data-type="num"></label>
+            <label class="f"><span>Пауза между ответами одному человеку, с</span><input type="number" min="0" max="600" data-path="reply.userCooldownSec" data-type="num"></label>
+            <label class="f"><span>Макс. ответов в минуту на канал</span><input type="number" min="1" max="120" data-path="reply.maxPerMinute" data-type="num"></label>
+            <label class="f"><span>Шанс влезть в разговор (умный) <b data-out="reply.smartChance"></b></span><input type="range" min="0" max="1" step="0.05" data-path="reply.smartChance" data-type="num"></label>
+            <label class="f"><span>Макс. длина ответа, символов</span><input type="number" min="100" max="4000" data-path="reply.maxLength" data-type="num"></label>
+          </div>
+          <div class="row" style="margin-top:12px;gap:18px">
+            <label class="check"><input type="checkbox" data-path="reply.typingDelay"> Печатать с задержкой как человек</label>
+            <label class="check"><input type="checkbox" data-path="reply.allowDMs"> Отвечать в личке</label>
+            <label class="check"><input type="checkbox" data-path="reply.ignoreBots"> Игнорировать других ботов</label>
+          </div>
+          <div style="margin-top:14px">
+            <div class="hint" style="margin-bottom:6px">Каналы, где бот отвечает (ничего не выбрано = во всех):</div>
+            <div class="chips" id="stChannels"></div>
+          </div>
+        </div>
+
+        <div class="grid g2">
+          <div class="card">
+            <h3>🖼️ Картинки с Клодом</h3>
+            <div class="form-grid">
+              <label class="f"><span>Случайный шанс <b data-out="images.chance"></b></span><input type="range" min="0" max="1" step="0.05" data-path="images.chance" data-type="num"></label>
+              <label class="f"><span>Не чаще, чем раз в N ответов</span><input type="number" min="0" max="50" data-path="images.cooldownMsgs" data-type="num"></label>
+            </div>
+            <div class="row" style="margin-top:12px;gap:18px">
+              <label class="check"><input type="checkbox" data-path="images.enabled"> Включены</label>
+              <label class="check"><input type="checkbox" data-path="images.always"> Всегда — к каждому ответу картинка настроения</label>
+              <label class="check"><input type="checkbox" data-path="images.allowAiChoice"> ИИ сам выбирает, когда кинуть</label>
+              <label class="check"><input type="checkbox" data-path="images.animated"> Анимированные (GIF)</label>
+              <label class="check"><input type="checkbox" data-path="vision.enabled"> Клод видит картинки в сообщениях</label>
+            </div>
+          </div>
+          <div class="card">
+            <h3>🧠 Память</h3>
+            <div class="form-grid">
+              <label class="f"><span>Сообщений чата в контексте</span><input type="number" min="5" max="100" data-path="memory.contextMessages" data-type="num"></label>
+              <label class="f"><span>Личная история собеседника</span><input type="number" min="0" max="50" data-path="memory.userHistory" data-type="num"></label>
+              <label class="f"><span>Фактов в промпте</span><input type="number" min="0" max="30" data-path="memory.factsInPrompt" data-type="num"></label>
+              <label class="f"><span>Макс. фактов о человеке</span><input type="number" min="5" max="200" data-path="memory.maxFactsPerUser" data-type="num"></label>
+              <label class="f"><span>Обновлять память каждые N сообщений</span><input type="number" min="3" max="200" data-path="memory.extractEvery" data-type="num"></label>
+              <label class="f"><span>Подгружать истории при запуске</span><input type="number" min="0" max="100" data-path="memory.backfillLimit" data-type="num"></label>
+            </div>
+            <div class="row" style="margin-top:12px;gap:18px">
+              <label class="check"><input type="checkbox" data-path="memory.recordAllChannels"> Запоминать все каналы</label>
+              <label class="check"><input type="checkbox" data-path="memory.backfill"> Подгружать историю</label>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid g2">
+          <div class="card">
+            <h3>💡 Сам начинает разговор</h3>
+            <div class="form-grid">
+              <label class="f"><span>Минут тишины до сообщения</span><input type="number" min="15" max="1440" data-path="proactive.idleMinutes" data-type="num"></label>
+              <label class="f"><span>Не чаще, чем раз в N часов</span><input type="number" min="1" max="48" data-path="proactive.cooldownHours" data-type="num"></label>
+              <label class="f"><span>С какого часа можно писать</span><input type="number" min="0" max="23" data-path="proactive.activeFrom" data-type="num"></label>
+              <label class="f"><span>До какого часа</span><input type="number" min="1" max="24" data-path="proactive.activeTo" data-type="num"></label>
+              <label class="f"><span>Канал</span><select data-path="proactive.channelId" class="ch-select"></select></label>
+            </div>
+            <label class="check" style="margin-top:12px"><input type="checkbox" data-path="proactive.enabled"> Включено</label>
+          </div>
+          <div class="card">
+            <h3>📰 Ежедневная сводка</h3>
+            <div class="form-grid">
+              <label class="f"><span>Во сколько постить (час)</span><input type="number" min="0" max="23" data-path="summary.hour" data-type="num"></label>
+              <label class="f"><span>Канал</span><select data-path="summary.channelId" class="ch-select"></select></label>
+            </div>
+            <div class="row" style="margin-top:12px">
+              <label class="check"><input type="checkbox" data-path="summary.enabled"> Включена</label>
+              <button class="btn sm" id="stSumPreview">Предпросмотр за 24 часа</button>
+              <button class="btn sm" id="stSumSend">Отправить сейчас в Discord</button>
+            </div>
+            <div id="stSumOut" style="margin-top:12px"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>🏆 Уровни и ачивки</h3>
+          <div class="row" style="gap:18px">
+            <label class="check"><input type="checkbox" data-path="levels.enabled"> Начислять XP</label>
+            <label class="check"><input type="checkbox" data-path="levels.announce"> Объявлять новый уровень и ачивки в чате</label>
+          </div>
+        </div>
+
+        <div class="grid g2">
+          <div class="card">
+            <h3>⚡ Реакции и экономия лимита</h3>
+            <div class="form-grid">
+              <label class="f"><span>Реакция «прочитал» (пусто — выкл.)</span><input type="text" data-path="feedback.ackReaction" maxlength="8"></label>
+              <label class="f"><span>GIF «думаю», если ответ дольше, сек (0 — выкл.)</span><input type="number" min="0" max="60" data-path="feedback.thinkingAfterSec" data-type="num"></label>
+              <label class="f"><span>Шанс ответить на «ок/67/)))» только эмодзи <b data-out="feedback.cheapChance"></b></span><input type="range" min="0" max="1" step="0.05" data-path="feedback.cheapChance" data-type="num"></label>
+            </div>
+            <div class="row" style="margin-top:12px;gap:18px">
+              <label class="check"><input type="checkbox" data-path="feedback.cheapReplies"> Экономить на пустяковых сообщениях</label>
+              <label class="check"><input type="checkbox" data-path="ai.speedRank"> Сначала самая быстрая модель за час</label>
+            </div>
+          </div>
+          <div class="card">
+            <h3>🛡️ Модерация</h3>
+            <div class="form-grid">
+              <label class="f"><span>Что делать с токсичными</span>
+                <select data-path="moderation.action">
+                  <option value="both">Сначала замечание, потом игнор</option>
+                  <option value="warn">Только замечания</option>
+                  <option value="ignore">Сразу игнор</option>
+                </select></label>
+              <label class="f"><span>Порог (токсичных сообщений за ~30 мин)</span><input type="number" min="1" max="20" data-path="moderation.threshold" data-type="num"></label>
+              <label class="f"><span>Игнор, минут</span><input type="number" min="1" max="1440" data-path="moderation.ignoreMinutes" data-type="num"></label>
+              <label class="f"><span>Падение отношения за сообщение</span><input type="number" min="0" max="0.5" step="0.01" data-path="moderation.affinityPenalty" data-type="num"></label>
+            </div>
+            <label class="check" style="margin-top:12px"><input type="checkbox" data-path="moderation.enabled"> Включена</label>
+          </div>
+        </div>
+
+        <div class="grid g2">
+          <div class="card">
+            <h3>🧩 Функции</h3>
+            <div class="grid" style="gap:10px">
+              <label class="check"><input type="checkbox" data-path="links.enabled"> Открывать ссылки (YouTube, сайты) и понимать, что там</label>
+              <label class="check"><input type="checkbox" data-path="voice.enabled"> Следить за голосовыми каналами (статистика войса)</label>
+              <label class="check"><input type="checkbox" data-path="memes.enabled"> Мемы (/meme и сам иногда)</label>
+            </div>
+          </div>
+          <div class="card">
+            <h3>🗓️ Итог недели</h3>
+            <div class="form-grid">
+              <label class="f"><span>День</span><select data-path="weekly.weekday" data-type="num">
+                <option value="1">понедельник</option><option value="2">вторник</option><option value="3">среда</option><option value="4">четверг</option><option value="5">пятница</option><option value="6">суббота</option><option value="0">воскресенье</option></select></label>
+              <label class="f"><span>Час</span><input type="number" min="0" max="23" data-path="weekly.hour" data-type="num"></label>
+              <label class="f"><span>Канал</span><select data-path="weekly.channelId" class="ch-select"></select></label>
+            </div>
+            <div class="row" style="margin-top:12px">
+              <label class="check"><input type="checkbox" data-path="weekly.enabled"> Включён</label>
+              <button class="btn sm" id="stWeekPreview">Предпросмотр</button>
+              <button class="btn sm" id="stWeekSend">Отправить сейчас</button>
+            </div>
+            <div id="stWeekOut" style="margin-top:10px"></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px">
+          <h3>💌 Клод сам пишет друзьям</h3>
+          <p class="hint" style="margin-top:-6px">Если Клод хорошо относится к человеку, он иногда пишет ему первым: соскучился, спросить про планы, вспомнить что-то, позвать в войс. Чем лучше отношение — тем чаще.</p>
+          <div class="form-grid">
+            <label class="f"><span>С какого отношения</span><select data-path="friendChat.minAffinity" data-type="num">
+              <option value="0.15">от «приятеля» (58+ очков)</option><option value="0.2">приятель покрепче (60+)</option><option value="0.45">от «друга» (73+)</option><option value="0.75">только «лучшие друзья» (88+)</option></select></label>
+            <label class="f"><span>Куда писать</span><select data-path="friendChat.mode">
+              <option value="dm">в личку (если закрыта — в чат)</option><option value="dm-only">только в личку</option><option value="channel">в общий чат с упоминанием</option></select></label>
+            <label class="f"><span>Одному человеку не чаще, ч</span><input type="number" min="6" max="720" data-path="friendChat.cooldownHours" data-type="num"></label>
+            <label class="f"><span>Всего в день, макс.</span><input type="number" min="1" max="20" data-path="friendChat.maxPerDay" data-type="num"></label>
+            <label class="f"><span>Писать с (час)</span><input type="number" min="0" max="23" data-path="friendChat.activeFrom" data-type="num"></label>
+            <label class="f"><span>до (час)</span><input type="number" min="1" max="24" data-path="friendChat.activeTo" data-type="num"></label>
+            <label class="f"><span>Частота <b data-out="friendChat.chance"></b>×</span><input type="range" min="0.2" max="5" step="0.1" data-path="friendChat.chance" data-type="num"></label>
+          </div>
+          <div class="form-grid" style="margin-top:10px">
+            <label class="f"><span>Тон в личке</span><select data-path="friendChat.style">
+              <option value="romantic">💕 романтичный (мило, без пошлости)</option><option value="friendly">🤝 дружеский</option></select></label>
+          </div>
+          <p class="hint">Романтика — только в личке и только с теми, к кому хорошее отношение. Если человек напишет «хватит» / «не надо» — Клод сам перейдёт на дружеский тон.</p>
+          <div class="row" style="margin-top:12px">
+            <label class="check"><input type="checkbox" data-path="friendChat.enabled"> Писать первым</label>
+            <label class="check"><input type="checkbox" data-path="autoPoll.enabled"> 📊 Сам устраивать опросы по теме чата (до 2 в день)</label>
+            <label class="check"><input type="checkbox" data-path="autoQuote.enabled"> 🖼️ Иногда сам делать цитату из чата (до раза в день)</label>
+          </div>
+          <h3 style="margin-top:16px">Кому может написать</h3>
+          <div id="stFriends"><span class="hint">Загрузка…</span></div>
+          <h3 style="margin-top:16px">Последние сообщения</h3>
+          <div id="stFriendLog"></div>
+        </div>
+
+        <div class="grid g2" style="margin-bottom:16px">
+          <div class="card">
+            <h3>🎄 Новый год и Wrapped</h3>
+            <div class="form-grid">
+              <label class="f"><span>Новогодний режим</span><select data-path="seasonal.mode">
+                <option value="auto">авто: 1 декабря — 10 января</option><option value="on">включён всегда</option><option value="off">выключен</option></select></label>
+              <label class="f"><span>31 декабря, Wrapped в (час)</span><input type="number" min="0" max="23" data-path="wrapped.hour" data-type="num"></label>
+            </div>
+            <div class="row" style="margin-top:12px">
+              <label class="check"><input type="checkbox" data-path="seasonal.snow"> Снег на GIF</label>
+              <label class="check"><input type="checkbox" data-path="wrapped.enabled"> Wrapped 31 декабря</label>
+            </div>
+            <p class="hint">В новогоднем режиме Клод в шапке Санты, на его GIF идёт снег, он вспоминает о празднике, работает /advent. В полночь 1 января — поздравление.</p>
+          </div>
+          <div class="card">
+            <h3>🪙 Монеты · 🎂 Дни рождения · ⭐ Стена славы</h3>
+            <div class="form-grid">
+              <label class="f"><span>Монет за сообщение</span><input type="number" min="0" max="50" data-path="economy.perMessage" data-type="num"></label>
+              <label class="f"><span>Награда /daily</span><input type="number" min="0" max="500" data-path="economy.daily" data-type="num"></label>
+              <label class="f"><span>Поздравлять в (час)</span><input type="number" min="0" max="23" data-path="birthdays.hour" data-type="num"></label>
+              <label class="f"><span>Подарок на ДР (монет)</span><input type="number" min="0" max="5000" data-path="birthdays.gift" data-type="num"></label>
+              <label class="f"><span>Канал поздравлений</span><select data-path="birthdays.channelId" class="ch-select"></select></label>
+              <label class="f"><span>Звёзд для стены славы</span><input type="number" min="1" max="20" data-path="starboard.threshold" data-type="num"></label>
+              <label class="f"><span>Канал стены славы</span><select data-path="starboard.channelId" class="ch-select"></select></label>
+            </div>
+            <div class="row" style="margin-top:12px">
+              <label class="check"><input type="checkbox" data-path="economy.enabled"> Монеты за сообщения</label>
+              <label class="check"><input type="checkbox" data-path="birthdays.enabled"> Поздравления</label>
+              <label class="check"><input type="checkbox" data-path="birthdays.remind"> Напоминать за день</label>
+              <label class="check"><input type="checkbox" data-path="starboard.enabled"> Стена славы</label>
+            </div>
+            <p class="hint">Канал стены славы: если не выбран — Клод ищет канал «стена-славы» или создаёт его (если хватает прав), иначе отмечает сообщение прямо в чате.</p>
+          </div>
+        </div>
+
+        <div class="grid g2">
+          <div class="card">
+            <h3>🌐 Сайт для друзей</h3>
+            <p class="hint" style="margin-top:-6px">Друзья пишут <b>/panel</b> в Discord и получают личную одноразовую ссылку. После входа сайт помнит их 90 дней (вход продлевается при каждом заходе). Друзья могут только смотреть.</p>
+            <div class="form-grid">
+              <label class="f"><span>Адрес сайта из интернета</span><input type="text" data-path="panel.publicUrl" placeholder="https://….trycloudflare.com"></label>
+              <label class="f"><span>Discord-id админов (через запятую)</span><input type="text" data-path="panel.adminIds" data-type="list" placeholder="твой id — входит как админ"></label>
+            </div>
+            <div class="row" style="margin-top:12px;gap:18px">
+              <label class="check"><input type="checkbox" data-path="panel.friendLogin"> Разрешить вход по /panel</label>
+              <label class="check"><input type="checkbox" data-path="panel.tunnel"> Открыть сайт в интернет (Cloudflare-туннель, нужен перезапуск)</label>
+            </div>
+            <h3 style="margin-top:16px">Кто сейчас в системе</h3>
+            <div id="stSessions"></div>
+          </div>
+          <div class="card">
+            <h3>💾 Резервные копии</h3>
+            <div class="form-grid">
+              <label class="f"><span>Папка (пусто — «backups» рядом с ботом)</span><input type="text" data-path="backup.dir"></label>
+              <label class="f"><span>Хранить копий</span><input type="number" min="1" max="100" data-path="backup.keep" data-type="num"></label>
+              <label class="f"><span>Час копирования</span><input type="number" min="0" max="23" data-path="backup.hour" data-type="num"></label>
+            </div>
+            <div class="row" style="margin-top:12px">
+              <label class="check"><input type="checkbox" data-path="backup.enabled"> Каждый день</label>
+              <button class="btn sm" id="stBackupNow">Сделать копию сейчас</button>
+            </div>
+            <div id="stBackups" style="margin-top:10px"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>🎭 Личность</h3>
+          <div class="form-grid" style="margin-bottom:12px">
+            <label class="f"><span>Имя бота</span><input type="text" data-path="botName"></label>
+            <label class="f"><span>На что откликается (через запятую)</span><input type="text" data-path="aliases" data-type="list"></label>
+          </div>
+          <label class="f"><span>Характер (системный промпт)</span><textarea data-path="persona" style="min-height:260px"></textarea></label>
+          <div class="row" style="margin-top:10px"><button class="btn sm" id="stPersonaReset">Вернуть стандартный характер</button></div>
+        </div>
+
+        <div class="card">
+          <h3>🟧 Аватарка, баннер и имя в Discord</h3>
+          <img class="px" src="/banner.png" alt="" style="width:100%;max-width:680px;border-radius:12px;margin-bottom:14px;display:block">
+          <div class="row" style="gap:18px;align-items:flex-start">
+            <img class="px" src="/avatar.png" alt="" style="width:112px;border-radius:50%">
+            <div class="grid" style="gap:10px">
+              <label class="check"><input type="checkbox" data-path="avatar.autoSet"> Ставить пиксельную аватарку при запуске</label>
+              <div class="row">
+                <button class="btn sm" id="stAvatar">Установить аватарку сейчас</button>
+                <button class="btn sm" id="stBanner">Установить баннер</button>
+                <button class="btn sm" id="stUsername">Сменить имя в Discord на «Имя бота»</button>
+              </div>
+              <span class="hint">Discord разрешает менять аватар и имя бота всего пару раз в час.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>
