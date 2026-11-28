@@ -20,6 +20,7 @@ import prism from 'prism-media';
 import { EmbedBuilder, MessageFlags, PermissionFlagsBits, SlashCommandBuilder, ChannelType } from 'discord.js';
 import { modGif } from './modgifs.js';
 import { modlog } from './modlog.js';
+import { maybeTalk, talkCfg } from './voicetalk.js';
 import { db, kv, getUser } from './db.js';
 import { getSettings, updateSettings, keyFor } from './settings.js';
 import { chat } from './ai.js';
@@ -354,6 +355,7 @@ async function handleLocal(member, pcm, guild, level) {
     Object.assign(e, { verdict: d.verdict.level, score: d.verdict.score, quote: d.verdict.quote, why: d.verdict.why, ai: d.ai, action: d.action, note: d.note });
   }
   journal(e);
+  if (r?.text && !il && e.verdict !== 'hit') maybeTalk(member, r.text, { guild }).catch((er) => warn(`Голос Клода: ${er.message}`));
 }
 async function handleGroq(member, pcm, guild, level) {
   const t0 = Date.now();
@@ -369,6 +371,7 @@ async function handleGroq(member, pcm, guild, level) {
     Object.assign(e, { verdict: d.verdict.level, score: d.verdict.score, quote: d.verdict.quote, why: d.verdict.why, ai: d.ai, action: d.action, note: d.note });
   }
   journal(e);
+  if (text && !il && e.verdict !== 'hit') maybeTalk(member, text, { guild }).catch((er) => warn(`Голос Клода: ${er.message}`));
 }
 async function handleGemini(member, pcm, guild, level) {
   const t0 = Date.now();
@@ -394,7 +397,7 @@ export async function voiceModTick() {
     if (!best.permissionsFor(guild.members.me)?.has(PermissionFlagsBits.Connect)) continue;
     if (conn) conn.destroy();
     if (asrAvailable()) warmAsr();
-    const c = joinVoiceChannel({ channelId: best.id, guildId: guild.id, adapterCreator: guild.voiceAdapterCreator, selfDeaf: false, selfMute: true });
+    const c = joinVoiceChannel({ channelId: best.id, guildId: guild.id, adapterCreator: guild.voiceAdapterCreator, selfDeaf: false, selfMute: talkCfg().enabled === false });
     try {
       await entersState(c, VoiceConnectionStatus.Ready, 20e3);
     } catch (e) { warn(`Войс-модерация: не подключился к #${best.name} (${e.message})`); c.destroy(); continue; }
@@ -406,7 +409,7 @@ export async function voiceModTick() {
     const k = `vmod:ann:${best.id}`;
     if (cfg().announce && mainCh && Date.now() - (kv.get(k) || 0) > 6 * 3.6e6) {
       kv.set(k, Date.now());
-      await api.send(mainCh(), { content: `🎙️ **Клод зашёл в войс «${best.name}» и слушает.** За оскорбления — ${cfg().insultMute ? 'сначала предупреждение в ЛС, потом отстранение из войса' : 'предупреждение в ЛС'}. Речь распознаётся прямо на сервере Клода, звук не записывается${cfg().saveTranscripts !== false ? `, а текст реплик хранится ${cfg().keepDays} дн. для проверки модерации` : ''} 🙂`, allowedMentions: { parse: [] } }).catch(() => {});
+      await api.send(mainCh(), { content: `🎙️ **Клод зашёл в войс «${best.name}» и слушает.** За оскорбления — ${cfg().insultMute ? 'сначала предупреждение в ЛС, потом отстранение из войса' : 'предупреждение в ЛС'}. ${talkCfg().enabled !== false ? 'Скажи «Клод, …» — отвечу голосом 🗣️ ' : ''}Речь распознаётся прямо на сервере Клода, звук не записывается${cfg().saveTranscripts !== false ? `, а текст реплик хранится ${cfg().keepDays} дн. для проверки модерации` : ''} 🙂`, allowedMentions: { parse: [] } }).catch(() => {});
     }
   }
 }
@@ -464,7 +467,7 @@ export function panelState() {
     engines: Object.entries(ENGINES).map(([id, E]) => ({ id, name: E.name, available: engineAvailable(id), ready: asrReady(id) })), asr: getSettings().voice?.asr || null,
     perms: { connect: !!me?.permissions.has(PermissionFlagsBits.Connect), move: !!me?.permissions.has(PermissionFlagsBits.MoveMembers), timeout: !!me?.permissions.has(PermissionFlagsBits.ModerateMembers) },
     stats: st,
-    config: { illegal: c.illegal !== false, insultMute: !!c.insultMute, aiDaily: c.aiDaily, geminiDaily: c.geminiDaily, keepDays: c.keepDays, saveTranscripts: c.saveTranscripts !== false, warnWindowH: c.warnWindowH, timeoutMin: c.timeoutMin, announce: c.announce !== false, greyPunish: !!c.greyPunish },
+    config: { talk: talkCfg().enabled !== false, illegal: c.illegal !== false, insultMute: !!c.insultMute, aiDaily: c.aiDaily, geminiDaily: c.geminiDaily, keepDays: c.keepDays, saveTranscripts: c.saveTranscripts !== false, warnWindowH: c.warnWindowH, timeoutMin: c.timeoutMin, announce: c.announce !== false, greyPunish: !!c.greyPunish },
     strikes: active,
     log: db.prepare('SELECT * FROM vmod_log ORDER BY id DESC LIMIT 20').all().map((r) => ({ ...r, name: nameOf(r.user_id) })),
     total: db.prepare('SELECT COUNT(*) AS n FROM vmod_utt').get().n,
@@ -496,6 +499,7 @@ export function panelSetConfig(p = {}) {
   if (typeof p.announce === 'boolean') v.announce = p.announce;
   if (typeof p.greyPunish === 'boolean') v.greyPunish = p.greyPunish;
   if (typeof p.insultMute === 'boolean') v.insultMute = p.insultMute;
+  if (typeof p.talk === 'boolean') updateSettings({ voiceTalk: { enabled: p.talk } });
   if (typeof p.illegal === 'boolean') v.illegal = p.illegal;
   if (p.asr === null || ENGINES[p.asr]) { v.asr = p.asr; stopAsr(); }
   const num = (x, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(x))));

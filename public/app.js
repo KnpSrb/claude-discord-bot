@@ -1092,11 +1092,12 @@ async function loadVmState() {
       <label class="check" style="margin-top:8px"><input type="checkbox" id="vmSave" ${c.saveTranscripts ? 'checked' : ''}> Сохранять текст реплик для отладки</label>
       <label class="check"><input type="checkbox" id="vmAnn" ${c.announce ? 'checked' : ''}> Объявлять в чате (заход Клода, отстранения)</label>
       <label class="check"><input type="checkbox" id="vmIl" ${c.illegal ? 'checked' : ''}> 🚫 Выкидывать за незаконное (детская порнография, теракт — сразу из войса, повтор — тайм-аут; остальное — сначала предупреждение)</label>
+      <label class="check"><input type="checkbox" id="vmTalk" ${c.talk ? 'checked' : ''}> 🗣️ Клод отвечает голосом на «Клод, …» (голос Windows, ответ дублируется текстом в чат войса)</label>
       <label class="check"><input type="checkbox" id="vmMute" ${c.insultMute ? 'checked' : ''}> 🔇 Мутить за оскорбления (кик из войса + тайм-аут со 2-го раза). Выключено — только предупреждение в ЛС</label>
       <label class="check"><input type="checkbox" id="vmGrey" ${c.greyPunish ? 'checked' : ''}> Наказывать за спорные фразы (после проверки нейронкой)</label>
       <div class="row" style="margin-top:10px"><button class="btn sm primary" id="vmSaveCfg">Сохранить</button><span class="hint">в журнале: ${fmtNum(d.total)} реплик</span></div>`;
     $('#vmSaveCfg').onclick = async () => {
-      await api('/api/voicemod/config', { body: { aiDaily: +$('#vmAi').value, warnWindowH: +$('#vmWin').value, timeoutMin: [0, +$('#vmT1').value, +$('#vmT2').value], keepDays: +$('#vmKeep').value, geminiDaily: +$('#vmGem').value, saveTranscripts: $('#vmSave').checked, announce: $('#vmAnn').checked, greyPunish: $('#vmGrey').checked, insultMute: $('#vmMute').checked, illegal: $('#vmIl').checked, asr: $('#vmAsr').value || null } });
+      await api('/api/voicemod/config', { body: { aiDaily: +$('#vmAi').value, warnWindowH: +$('#vmWin').value, timeoutMin: [0, +$('#vmT1').value, +$('#vmT2').value], keepDays: +$('#vmKeep').value, geminiDaily: +$('#vmGem').value, saveTranscripts: $('#vmSave').checked, announce: $('#vmAnn').checked, greyPunish: $('#vmGrey').checked, insultMute: $('#vmMute').checked, talk: $('#vmTalk').checked, illegal: $('#vmIl').checked, asr: $('#vmAsr').value || null } });
       toast('Сохранено'); $('#vmSaveCfg').blur(); loadVmState();
     };
   }
