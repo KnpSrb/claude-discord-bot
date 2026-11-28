@@ -123,8 +123,8 @@ export const DEFAULTS = {
   proactive: {
     enabled: true,
     channelId: '',          // пусто = самый активный канал
-    idleMinutes: 120,       // сколько тишины до того, как Клод заговорит сам
-    cooldownHours: 5,
+    idleMinutes: 75,        // сколько тишины до того, как Клод заговорит сам
+    cooldownHours: 3,
     activeFrom: 11, activeTo: 23,  // часы, когда можно писать первым
   },
   summary: {
@@ -168,8 +168,9 @@ export const DEFAULTS = {
   secrets: { enabled: true },
   sentinel: { flood: true, scam: true, care: true, newcomers: true, channelMemory: true, adminReport: true, offsiteBackup: true },
   guardian: { alerts: true, limits: true, perUser: 8, total: 40 },
-  autoPoll: { enabled: true, maxPerDay: 2, minGapHours: 5, chance: 0.15, minutes: 30, activeFrom: 12, activeTo: 22 },
-  autoQuote: { enabled: true, maxPerDay: 1, minGapHours: 8, chance: 0.12 },
+  autoPoll: { enabled: true, maxPerDay: 3, minGapHours: 4, chance: 0.25, minutes: 30, activeFrom: 12, activeTo: 22 },
+  autoQuote: { enabled: true, maxPerDay: 2, minGapHours: 5, chance: 0.25 },
+  autoMeme: { enabled: true, maxPerDay: 4, minGapHours: 2, chance: 0.35, minMsgs: 10, activeFrom: 11, activeTo: 23 }, // Клод сам делает мем по чату
   starboard: { enabled: true, emoji: '⭐', threshold: 3, channelId: '' },
   weekly: { enabled: true, weekday: 5, hour: 18, channelId: '' },
   backup: { enabled: true, dir: '', keep: 14, hour: 4, cloud: '', cloudKeep: 7 },

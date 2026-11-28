@@ -4,6 +4,7 @@
  */
 import { economyCommands, onEconomyCommand, earnFromMessage, refreshOutfit, setRoastFn, addCoins, wallet, onEconomyComponent } from './economy.js';
 import { autoQuoteTick } from './autoquote.js';
+import { autoMemeTick } from './automeme.js';
 import { autoPollTick } from './autopoll.js';
 import { casinoCommands, onCasinoCommand, lotteryTick, snapshotTick } from './casino.js';
 import { sentinelCommands, onSentinelCommand, sentinelOnMessage, fairEarning, attachSentinel, sentinelTick, sentinelSlowTick } from './sentinel.js';
@@ -204,6 +205,7 @@ export function startFeatures() {
     if (!bot?.isReady() || !ctx) return;
     await friendTick(bot, ctx).catch((e) => warn(`Друзья: ${e.message}`));
     await autoQuoteTick(bot).catch((e) => warn(`Автоцитата: ${e.message}`));
+    await autoMemeTick(bot).catch((e) => warn(`Автомем: ${e.message}`));
     await sentinelSlowTick().catch(() => {});
     await autoPollTick(bot).catch((e) => warn(`Автоопрос: ${e.message}`));
   }, 10 * 60 * 1000).unref();

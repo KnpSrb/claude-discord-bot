@@ -297,7 +297,20 @@ async function meme(it) {
   let text = it.options.getString('текст');
   let mood = it.options.getString('эмоция');
   if (!text) {
-    const recent = db.prepare('SELECT author_name, content FROM messages WHERE channel_id = ? AND is_bot = 0 ORDER BY created_at DESC LIMIT 30').all(it.channelId).reverse();
+    const j = await chatMemeText(it.channelId);
+    text = `${j.top}|${j.bottom}`;
+    if (!mood && j.mood) mood = j.mood;
+  }
+  const [top, bottom = ''] = text.split('|').map((s) => s.trim());
+  const png = renderMeme({ top, bottom, mood: mood || getMood().label });
+  await it.editReply({ files: [new AttachmentBuilder(png, { name: 'claude-meme.png' })] });
+}
+
+/** Мем по последним сообщениям канала: { top, bottom, mood } (ИИ; при ошибке — запасной) */
+export async function chatMemeText(channelId) {
+  let text, mood = null;
+  {
+    const recent = db.prepare('SELECT author_name, content FROM messages WHERE channel_id = ? AND is_bot = 0 ORDER BY created_at DESC LIMIT 30').all(channelId).reverse();
     try {
       const res = await chat([
         { role: 'system', content: `${getSettings().persona}\n\nПридумай короткий смешной мем про то, что происходит в чате (формат «верхняя подпись / нижняя подпись», каждая до 50 символов, без оскорблений). Ответь строго JSON: {"top": "...", "bottom": "...", "mood": "одно из: ${SPRITE_NAMES.join(', ')}"}` },
@@ -309,8 +322,7 @@ async function meme(it) {
     } catch { text = 'Когда хотел пошутить|а нейронка устала'; }
   }
   const [top, bottom = ''] = text.split('|').map((s) => s.trim());
-  const png = renderMeme({ top, bottom, mood: mood || getMood().label });
-  await it.editReply({ files: [new AttachmentBuilder(png, { name: 'claude-meme.png' })] });
+  return { top, bottom, mood };
 }
 
 /* ---------- /poll ---------- */
