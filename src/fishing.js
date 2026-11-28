@@ -15,10 +15,10 @@ import { wallet, addCoins, spend, COIN, SHOP, outfitState, refreshOutfit, debtBl
 import { ACCESSORIES } from './sprites.js';
 import { bump } from './levels.js';
 import {
-  FISH, RARITY, itemDef, addItem, userItems, getItem, removeItem, moveItem, itemValue, noteCatch, renderCatch, renderCollection, seenBy,
+  FISH, RARITY, itemDef, addItem, userItems, getItem, removeItem, moveItem, itemValue, noteCatch, renderCatch, renderCatches, renderCollection, seenBy,
 } from './items.js';
 import { info } from './logger.js';
-import { gearFor } from './buffs.js';
+import { gearFor, hasBuff, activeBuffs } from './buffs.js';
 import { hooks } from './hooks.js';
 import { onFish } from './hidden.js';
 import { toPurse, purseCfg } from './purse.js';
@@ -64,8 +64,42 @@ async function fish(it) {
   const wait = (st.last || 0) + cdMin * 60e3 - Date.now();
   if (wait > 0) return eph(it, `🎣 Удочка ещё сохнет — следующий заброс через **${Math.ceil(wait / 60e3)}** мин.`);
   kv.set(`fish:${uid}`, { day, n: today + 1, last: Date.now() });
-  const f = rollFish(g.luck);
   bump(uid, 'fish_casts');
+  const double = hasBuff(uid, 'doublehook');
+  const catches = [catchOne(it, uid, g)];
+  if (double) catches.push(catchOne(it, uid, g));
+  let extra = catches.map((x) => x.extra).join('');
+  if (rnd(100) < 6) { addItem(uid, 'bottle_msg'); noteCatch(uid, 'bottle_msg'); extra += '\n🍾 А ещё в леске запуталась **бутылка с запиской**! Открой её в /inv.'; }
+  const line = (x) => {
+    const d = x.row.def, R = RARITY[d.rarity];
+    return x.f.rarity === 'junk' ? `**${d.ru}** ${d.em} (мусор 😅)`
+      : `${R.em} **${d.ru}**${x.row.meta?.kg ? ` на **${String(x.row.meta.kg).replace('.', ',')} кг**` : ''}${x.firstTime ? ' 📖 _новый вид!_' : ''}`;
+  };
+  let text;
+  if (!double) {
+    const x = catches[0], d = x.row.def;
+    text = x.f.rarity === 'junk'
+      ? `🎣 ${me(it)} закинул(а) удочку… и вытащил(а) **${d.ru}** ${d.em}. Ну хоть мусор из реки убрали 😅`
+      : `🎣 ${me(it)} поймал(а) ${line(x)}!`;
+  } else {
+    const until = activeBuffs(uid).doublehook;
+    text = `🎣🪝 ${me(it)} закинул(а) двойной крючок и вытащил(а) сразу двух: ${catches.map(line).join(' и ')}!\n-# двойной крючок ещё <t:${Math.floor(until / 1000)}:R>`;
+  }
+  const sellable = catches.filter((x) => !x.f.chest);
+  const buttons = new ActionRowBuilder().addComponents(
+    ...sellable.map((x) => new ButtonBuilder().setCustomId(`fish:sell:${x.row.id}:${uid}`).setLabel(`Продать${double ? ` «${x.row.def.ru}»` : ' Клоду'} · ${itemValue(x.row)}`.slice(0, 80)).setEmoji('💰').setStyle(ButtonStyle.Success)),
+    new ButtonBuilder().setCustomId('bag:open').setLabel('Рюкзак').setEmoji('🎒').setStyle(ButtonStyle.Secondary),
+  );
+  await it.reply({
+    content: `${text}${extra}\n-# забросов сегодня: ${today + 1}/${perDay} · следующий через ${Math.round(cdMin)} мин`,
+    files: [new AttachmentBuilder(renderCatches(catches.map((x) => x.row), { name: me(it) }), { name: 'catch.png' })],
+    components: [buttons], allowedMentions: { parse: [] },
+  });
+}
+
+/** Один улов: рыба, мусор или сундук. Возвращает { f, row, extra, firstTime } */
+function catchOne(it, uid, g) {
+  const f = rollFish(g.luck);
   let row, extra = '';
   if (f.chest) {
     const keys = wearKeys();
@@ -84,24 +118,10 @@ async function fish(it) {
       it.channel?.send({ content: `🌟 **${me(it)}** выловил(а) легендарную **${f.ru}**! Такое бывает раз на сотни забросов.`, allowedMentions: { parse: [] } }).catch(() => {});
     }
   }
-  if (rnd(100) < 6) { addItem(uid, 'bottle_msg'); noteCatch(uid, 'bottle_msg'); extra += '\n🍾 А ещё в леске запуталась **бутылка с запиской**! Открой её в /inv.'; }
   extra += onFish(uid, it, f);
   extra += hooks.fishCast?.(uid, it, f) || '';
-  const d = row.def;
-  const R = RARITY[d.rarity];
   const firstTime = seenBy(uid).find((s) => s.item === (f.chest ? 'chest' : f.id))?.n === 1;
-  const text = f.rarity === 'junk'
-    ? `🎣 ${me(it)} закинул(а) удочку… и вытащил(а) **${d.ru}** ${d.em}. Ну хоть мусор из реки убрали 😅`
-    : `🎣 ${me(it)} поймал(а) ${R.em} **${d.ru}**${row.meta?.kg ? ` на **${String(row.meta.kg).replace('.', ',')} кг**` : ''}!${firstTime ? ' 📖 _Новый вид в коллекции!_' : ''}`;
-  const buttons = new ActionRowBuilder().addComponents(
-    ...(f.chest ? [] : [new ButtonBuilder().setCustomId(`fish:sell:${row.id}:${uid}`).setLabel(`Продать Клоду · ${itemValue(row)}`).setEmoji('💰').setStyle(ButtonStyle.Success)]),
-    new ButtonBuilder().setCustomId('bag:open').setLabel('Рюкзак').setEmoji('🎒').setStyle(ButtonStyle.Secondary),
-  );
-  await it.reply({
-    content: `${text}${extra}\n-# забросов сегодня: ${today + 1}/${perDay} · следующий через ${Math.round(cdMin)} мин`,
-    files: [new AttachmentBuilder(renderCatch(row, { name: me(it) }), { name: 'catch.png' })],
-    components: [buttons], allowedMentions: { parse: [] },
-  });
+  return { f, row, extra, firstTime };
 }
 
 /* ---------- рюкзак ---------- */

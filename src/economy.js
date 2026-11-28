@@ -18,7 +18,7 @@ import { local } from './time.js';
 import { info, warn } from './logger.js';
 import { giveAllowed, giveRefund } from './sentinel.js';
 import { toPurse, purseCfg } from './purse.js';
-import { hasBuff } from './buffs.js';
+import { hasBuff, addBuff } from './buffs.js';
 import { hooks } from './hooks.js';
 
 db.exec(`
@@ -123,6 +123,7 @@ export const SHOP = {
   }])),
   cookie: { name: '🍪 Угостить Клода печенькой', price: 30, desc: 'Поднимает ему настроение и чуть-чуть отношение к тебе', kind: 'cookie' },
   roast: { name: '🔥 Заказать прожарку друга', price: 100, desc: 'Клод публично (по-доброму) прожарит выбранного', kind: 'roast' },
+  doublehook: { name: '🪝 Двойной крючок', price: 600, desc: '7 дней каждый /fish ловит сразу две рыбы — одним сообщением, на одной картинке', kind: 'buff', buff: 'doublehook', days: 7 },
   color: { name: '🎨 Свой цвет ника', price: 500, desc: 'Роль с выбранным цветом (нужно право «Управлять ролями» у бота)', kind: 'color' },
 };
 
@@ -265,6 +266,12 @@ async function purchase(it, key, { target = null, color = '' } = {}) {
     refreshOutfit();
     setMood({ valence: Math.min(1, getMood().valence + 0.2) }, 'подарили аксессуар');
     return it.editReply({ content: `${ACCESSORIES[key].emoji} **${me}** подарил Клоду «${ACCESSORIES[key].ru}»! Клод носит это 24 часа.`, files: [new AttachmentBuilder(spriteGifPath('happy'), { name: 'claude-happy.gif' })], allowedMentions: { parse: [] } });
+  }
+  if (item.kind === 'buff') {
+    spend(it.user.id, item.price, `магазин: ${key}`);
+    toPurse(item.price * purseCfg().shopShare, 'магазин', key, it.user.id);
+    const until = addBuff(it.user.id, item.buff, item.days * 24 * 60);
+    return it.reply({ content: `${item.name.split(' ')[0]} **${item.name.replace(/^\S+\s/, '')}** работает до <t:${Math.floor(until / 1000)}:f> (<t:${Math.floor(until / 1000)}:R>). Повторная покупка продлевает.`, flags: MessageFlags.Ephemeral });
   }
   if (item.kind === 'cookie') {
     spend(it.user.id, item.price, 'печенька');

@@ -137,25 +137,38 @@ export function itemCanvas(item, { silhouette = false } = {}) {
 
 /** Карточка улова */
 export function renderCatch(row, { name = '' } = {}) {
+  const r = new Raster(340, 230, '#17130f');
+  drawCatch(r, row, 0, 340, name);
+  return r.png();
+}
+/** Две рыбы за один заброс (двойной крючок) — на одной картинке рядом */
+export function renderCatches(rows, { name = '' } = {}) {
+  if (rows.length === 1) return renderCatch(rows[0], { name });
+  const W = 300, r = new Raster(W * rows.length, 230, '#17130f');
+  rows.forEach((row, i) => drawCatch(r, row, i * W, W, name));
+  r.rect(W - 2, 20, 4, 110, '#ffd34d'); // леска между ними
+  r.rect(W - 17, 58, 34, 24, '#17130f'); r.frame(W - 17, 58, 34, 24, 2, '#ffd34d');
+  r.text('X2', W + 1, 63, { k: 2, color: '#ffd34d', align: 'center' });
+  return r.png();
+}
+function drawCatch(r, row, X, W, name) {
   const d = row.def || itemDef(row.item);
   const R = RARITY[d.rarity];
-  const W = 340, H = 230;
-  const r = new Raster(W, H, '#17130f');
+  const H = 230;
   // вода полосами
   const water = ['#123247', '#143a52', '#17425d', '#1a4a68', '#1d5273'];
-  water.forEach((c, i) => r.rect(6, 6 + i * 26, W - 12, 26, c));
-  for (let i = 0; i < 14; i++) r.rect(12 + ((i * 53) % (W - 30)), 12 + ((i * 37) % 120), 6, 2, '#2c6d95');
-  r.frame(6, 6, W - 12, H - 12, 3, R.color);
+  water.forEach((c, i) => r.rect(X + 6, 6 + i * 26, W - 12, 26, c));
+  for (let i = 0; i < 14; i++) r.rect(X + 12 + ((i * 53) % (W - 30)), 12 + ((i * 37) % 120), 6, 2, '#2c6d95');
+  r.frame(X + 6, 6, W - 12, H - 12, 3, R.color);
   const c = itemCanvas(row.item);
   const k = Math.max(3, Math.min(9, Math.floor(Math.min((W - 60) / c.w, 100 / c.h))));
-  r.sprite(c, Math.round((W - c.w * k) / 2), 16 + Math.round((110 - c.h * k) / 2), k);
-  r.rect(6, 138, W - 12, H - 144, '#26201a');
-  r.text(d.ru, W / 2, 148, { k: 2, color: R.color, align: 'center' });
-  r.text(R.ru, W / 2, 170, { k: 1, color: '#a99d8f', align: 'center' });
+  r.sprite(c, X + Math.round((W - c.w * k) / 2), 16 + Math.round((110 - c.h * k) / 2), k);
+  r.rect(X + 6, 138, W - 12, H - 144, '#26201a');
+  r.text(d.ru, X + W / 2, 148, { k: 2, color: R.color, align: 'center' });
+  r.text(R.ru, X + W / 2, 170, { k: 1, color: '#a99d8f', align: 'center' });
   const kg = row.meta?.kg ? `${String(row.meta.kg).replace('.', ',')} КГ - ` : '';
-  r.text(`${kg}${d.chest ? 'ВНУТРИ АКСЕССУАР' : `ЦЕНА ${itemValue(row)}`}`, W / 2, 184, { k: 2, color: '#f3ebe1', align: 'center' });
-  if (name) r.text(name, W / 2, 206, { k: 1, color: '#a99d8f', align: 'center' });
-  return r.png();
+  r.text(`${kg}${d.chest ? 'ВНУТРИ АКСЕССУАР' : `ЦЕНА ${itemValue(row)}`}`, X + W / 2, 184, { k: 2, color: '#f3ebe1', align: 'center' });
+  if (name) r.text(name, X + W / 2, 206, { k: 1, color: '#a99d8f', align: 'center' });
 }
 
 /** Коллекция: все виды, пойманные — в цвете, остальные — силуэтом */
