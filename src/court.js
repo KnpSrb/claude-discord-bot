@@ -29,6 +29,7 @@ import { courtFreezeLetter, courtSeizeLetter } from './collector.js';
 import { chat } from './ai.js';
 import { parseJson } from './memory.js';
 import { spriteCanvas } from './sprites.js';
+import { modGif } from './modgifs.js';
 import { Raster } from './pixel.js';
 import { info, warn } from './logger.js';
 
@@ -233,7 +234,9 @@ function view(c) {
         new ButtonBuilder().setCustomId(`ct:ap:${c.id}`).setLabel(`Апелляция · ${APPEAL_FEE}`).setEmoji('📣').setStyle(ButtonStyle.Secondary),
       ));
     }
-    return { content: '', embeds: [e], components: comps, files: [new AttachmentBuilder(renderVerdict(c), { name: 'verdict.png' })], attachments: [], allowedMentions: { parse: [] } };
+    // гифка приговора: один и тот же вариант для дела (seed), чтобы не менялась при обновлении сообщения
+    const gif = modGif('verdict', { guilty, seed: `case:${c.id}:${a ? 'ap' : 'v'}`, sub: [`ДЕЛО №${c.id}`, nameOf(c.defendant)] });
+    return { content: '', embeds: [e], components: comps, files: [new AttachmentBuilder(renderVerdict(c), { name: 'verdict.png' }), ...gif], attachments: [], allowedMentions: { parse: [] } };
   }
   return { content: '', embeds: [e], components: comps, attachments: [], allowedMentions: { parse: [] } };
 }

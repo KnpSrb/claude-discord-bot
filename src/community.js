@@ -4,6 +4,7 @@
 import {
   SlashCommandBuilder, ContextMenuCommandBuilder, ApplicationCommandType, EmbedBuilder, AttachmentBuilder, MessageFlags, ChannelType,
 } from 'discord.js';
+import { modGif } from './modgifs.js';
 import { db, getUser, kv, userFacts } from './db.js';
 import { getSettings } from './settings.js';
 import { chat } from './ai.js';
@@ -130,7 +131,7 @@ export async function birthdayTick(bot, mainChannelId) {
       addCoins(b.user_id, gift, 'день рождения');
       await bot.send(ch, {
         content: `${text}\n\n🎁 Подарок от Клода: **${gift}** 🪙`,
-        files: [new AttachmentBuilder(renderBirthday(name, age && age > 0 && age < 120 ? age : null), { name: 'birthday.png' })],
+        files: [new AttachmentBuilder(renderBirthday(name, age && age > 0 && age < 120 ? age : null), { name: 'birthday.png' }), ...modGif('birthday', { sub: name })],
         allowedMentions: { users: [b.user_id] },
       }).catch((e) => warn(`ДР: ${e.message}`));
       info(`🎂 Поздравил ${name} с днём рождения`);

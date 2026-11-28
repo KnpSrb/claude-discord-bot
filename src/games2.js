@@ -13,6 +13,7 @@ import { local, hash, fmtDate } from './time.js';
 import { addCoins, COIN } from './economy.js';
 import { bump, counter, getLevel, addXp } from './levels.js';
 import { spriteGifPath } from './sprites.js';
+import { modGif } from './modgifs.js';
 import { info } from './logger.js';
 
 const nameOf = (id) => getUser(id)?.display_name || 'кто-то';
@@ -241,7 +242,7 @@ async function onDuelButton(it) {
   await sleep(800);
   await it.message.edit({
     ...view(`🏆 Победил(а) ${wName}!`, `\n\n**${wName}** забирает **${d.stake} XP** у **${lName}**${res.level > res.before ? `\n⬆️ ${wName} теперь **${res.level} уровня**!` : ''}\nПобед в дуэлях: ${counter(winner, 'duel_wins')}`),
-    files: [new AttachmentBuilder(spriteGifPath('party'), { name: 'claude-party.gif' })],
+    files: modGif('duel', { sub: [wName, `+${d.stake} XP`] }),
   }).catch(() => {});
   info(`⚔️ Дуэль: ${wName} победил ${lName} (${d.stake} XP)`);
 }

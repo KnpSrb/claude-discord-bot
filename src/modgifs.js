@@ -5,6 +5,8 @@
  *  banwarn  — «почти бан», счётчик k/max (10)
  *  insult   — не обзывайся (10)
  *  illegal  — так нельзя (10)
+ * Праздничные (src/modgif/events.js): welcome, levelup (o.level), duel, verdict (o.guilty), birthday.
+ * opts.seed — один и тот же вариант и стиль для одного события (например, дело суда).
  * Стилей — 24 (src/modgif/styles.js). opts: { sub, title, k, max, mood, variant, style }.
  * modGif(kind, opts) → [AttachmentBuilder]; при ошибке — обычная гифка-эмоция Клода.
  */
@@ -19,17 +21,27 @@ import { BAN_SCENES } from './modgif/ban.js';
 import { WARN } from './modgif/warn.js';
 import { INSULT } from './modgif/insult.js';
 import { ILLEGAL } from './modgif/illegal.js';
+import { WELCOME, LEVELUP, DUEL, VERDICT, BIRTHDAY } from './modgif/events.js';
+import { hash } from './time.js';
 
-export const SCENES = { kick: KICK, ban: BAN_SCENES, banwarn: WARN, insult: INSULT, illegal: ILLEGAL };
-export const KIND_NAMES = { kick: 'Выкинули из войса', ban: 'Бан', banwarn: 'Почти бан (k/10)', insult: 'Не обзывайся', illegal: 'Так нельзя' };
+export const SCENES = { kick: KICK, ban: BAN_SCENES, banwarn: WARN, insult: INSULT, illegal: ILLEGAL, welcome: WELCOME, levelup: LEVELUP, duel: DUEL, verdict: VERDICT, birthday: BIRTHDAY };
+export const KIND_NAMES = { kick: 'Выкинули из войса', ban: 'Бан', banwarn: 'Почти бан (k/10)', insult: 'Не обзывайся', illegal: 'Так нельзя', welcome: '👋 Новичок', levelup: '⬆️ Новый уровень', duel: '⚔️ Победа в дуэли', verdict: '⚖️ Приговор суда', birthday: '🎂 День рождения' };
 const TITLES = {
   kick: ['ВЫКИНУТ ИЗ ВОЙСА!', 'ВОН ИЗ ВОЙСА!', 'ВЫЛЕТ!', 'ПОКА-ПОКА!'],
   ban: ['ЗАБАНЕН!', 'БАН!', 'ДО СВИДАНИЯ!'],
   banwarn: ['ПОЧТИ БАН!', 'ОСТОРОЖНО!', 'ПОСЛЕДНИЙ ШАНС!'],
   insult: ['НЕ ОБЗЫВАЙСЯ!', 'ПОЛЕГЧЕ!', 'БЕЗ ОСКОРБЛЕНИЙ!'],
   illegal: ['ТАК НЕЛЬЗЯ!', 'СТОП!', 'ЗАПРЕЩЕНО!'],
+  welcome: ['ДОБРО ПОЖАЛОВАТЬ!', 'ПРИВЕТ!', 'С ПРИБЫТИЕМ!'],
+  levelup: ['НОВЫЙ УРОВЕНЬ!', 'LEVEL UP!', 'ПРОКАЧКА!'],
+  duel: ['ПОБЕДА В ДУЭЛИ!', 'ПОБЕДИТЕЛЬ!', 'ДУЭЛЬ ВЫИГРАНА!'],
+  verdict: ['ПРИГОВОР!'],
+  birthday: ['С ДНЁМ РОЖДЕНИЯ!', 'С ДР!', 'ПОЗДРАВЛЯЮ!'],
 };
-const MOOD = { kick: 'angry', ban: 'angry', banwarn: 'shocked', insult: 'sad', illegal: 'shocked' };
+const VERDICT_TITLES = { true: ['ВИНОВЕН!', 'ПРИГОВОР: ВИНОВЕН'], false: ['ОПРАВДАН!', 'НЕВИНОВЕН!'] };
+// стили, которые не подходят празднику (полиция и суд — для модерации)
+const STYLE_SKIP = { welcome: ['police', 'court'], levelup: ['police', 'court'], duel: ['police', 'court'], birthday: ['police', 'court', 'halloween'] };
+const MOOD = { kick: 'angry', ban: 'angry', banwarn: 'shocked', insult: 'sad', illegal: 'shocked', welcome: 'happy', levelup: 'excited', duel: 'cool', verdict: 'thinking', birthday: 'party' };
 const DEFAULT_SUB = { insult: 'ДАВАЙ ПО-ДОБРОМУ :)' };
 
 // случайно, но не тот же, что в прошлый раз
@@ -46,12 +58,15 @@ const cache = new Map();
 /** Собрать гифку → { buf, kind, variant, style, title } */
 export function renderModGif(kind, opts = {}) {
   const list = SCENES[kind] ? SCENES[kind] : (kind = 'kick', KICK);
-  const sc = list.find((s) => s.id === opts.variant) || pick(list, `v:${kind}`);
-  const S = STYLES.find((s) => s.id === opts.style) || pick(STYLES, 'style');
-  const title = opts.title || pick(TITLES[kind], `t:${kind}`);
+  const styles = STYLES.filter((s) => !(STYLE_SKIP[kind] || []).includes(s.id));
+  const seeded = (arr, salt) => arr[hash(`${opts.seed}:${salt}`) % arr.length];
+  const sc = list.find((s) => s.id === opts.variant) || (opts.seed != null ? seeded(list, 'v') : pick(list, `v:${kind}`));
+  const S = STYLES.find((s) => s.id === opts.style) || (opts.seed != null ? seeded(styles, 's') : pick(styles, `style:${kind}`));
+  const titles = kind === 'verdict' ? VERDICT_TITLES[opts.guilty !== false] : TITLES[kind];
+  const title = opts.title || (opts.seed != null ? seeded(titles, 't') : pick(titles, `t:${kind}`));
   const sub = opts.sub ?? sc.sub ?? DEFAULT_SUB[kind] ?? null;
   const o = { k: 7, max: 10, ...opts };
-  const key = [kind, sc.id, S.id, title, JSON.stringify(sub), o.k, o.max, o.mood].join('|');
+  const key = [kind, sc.id, S.id, title, JSON.stringify(sub), o.k, o.max, o.mood, o.level, o.guilty].join('|');
   if (cache.has(key)) return { ...cache.get(key) };
   resetSprites();
   const c = { S, o, mood: opts.mood || sc.mood || MOOD[kind] };

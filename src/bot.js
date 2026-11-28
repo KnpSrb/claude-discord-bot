@@ -1,5 +1,5 @@
 import {
-  Client, GatewayIntentBits, Partials, Events, AttachmentBuilder, ChannelType,
+  Client, GatewayIntentBits, Partials, Events, AttachmentBuilder, ChannelType, MessageType,
   ActivityType, SlashCommandBuilder, EmbedBuilder, MessageFlags,
 } from 'discord.js';
 import fs from 'node:fs';
@@ -16,6 +16,8 @@ import { gameCommands, onGameCommand, onButton } from './games.js';
 import { onMessage as levelOnMessage, recomputeFromHistory, badgePath, tierForLevel } from './levels.js';
 import { attachBot } from './scheduler.js';
 import { spriteGifPath } from './sprites.js';
+import { modGif } from './modgifs.js';
+import { welcomeNewcomer } from './welcome.js';
 import { db } from './db.js';
 import { onVoiceUpdate, syncVoice } from './voice.js';
 import { banGate, banOnEdit } from './banwords.js';
@@ -232,7 +234,9 @@ function announceProgress(msg, data) {
   for (const a of res.achievements) lines.push(`🏅 **${data.authorName}** получил ачивку ${a.emoji} **${a.name}** — ${a.desc}`);
   const tier = tierForLevel(res.level || 0);
   const embed = new EmbedBuilder().setColor(0xd97757).setDescription(lines.join('\n')).setThumbnail(`attachment://badge-${tier}.png`);
-  msg.channel.send({ embeds: [embed], files: [new AttachmentBuilder(badgePath(tier))], allowedMentions: { parse: [] } }).catch(() => {});
+  const files = [new AttachmentBuilder(badgePath(tier))];
+  if (res.levelUp) { const g = modGif('levelup', { level: res.levelUp, sub: data.authorName }); files.push(...g); embed.setImage(`attachment://${g[0].name}`); }
+  msg.channel.send({ embeds: [embed], files, allowedMentions: { parse: [] } }).catch(() => {});
 }
 
 /* ---------- отправка от имени бота (для планировщика) ---------- */
@@ -505,7 +509,10 @@ export async function startBot(token) {
   client.on(Events.MessageCreate, (msg) => {
     try {
       if (msg.author.id === client.user.id) return;
-      if (msg.system) return;
+      if (msg.system) {
+        if (msg.type === MessageType.UserJoin && msg.guild) welcomeNewcomer(msg).catch((e) => warn(`Приветствие: ${e.message}`));
+        return;
+      }
       const s = getSettings();
       const data = toData(msg);
       // бан-ворд: удаляем и наказываем, а в память Клода, монеты и ответ сообщение не попадает (во всех каналах)

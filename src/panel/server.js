@@ -213,7 +213,8 @@ button{font:inherit;font-size:18px;padding:12px 28px;border-radius:10px;border:0
     try {
       const q = req.query, s = (v) => (v ? String(v).slice(0, 40) : undefined);
       const sub = q.sub ? String(q.sub).slice(0, 60).split('|').map((x) => x.trim()).filter(Boolean).slice(0, 2) : undefined;
-      const g = renderModGif(s(q.kind) || 'kick', { variant: s(q.variant), style: s(q.style), k: Math.max(0, Math.min(10, Number(q.k) || 7)), max: 10, sub: sub?.length ? sub : undefined });
+      const k = Math.max(0, Math.min(10, Number(q.k) || 7));
+      const g = renderModGif(s(q.kind) || 'kick', { variant: s(q.variant), style: s(q.style), k, max: 10, level: k || 1, guilty: q.guilty !== '0', sub: sub?.length ? sub : undefined });
       res.set('Cache-Control', 'no-store').set('X-Variant', g.variant).set('X-Style', g.style).type('image/gif').send(g.buf);
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
