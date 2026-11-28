@@ -23,6 +23,7 @@ import { chat } from './ai.js';
 import { getSettings } from './settings.js';
 import { Raster } from './pixel.js';
 import { info, warn } from './logger.js';
+import { hooks } from './hooks.js';
 
 export const CLAUDE_ID = 'claude';
 const ORDER = ['junk', 'common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'];
@@ -114,6 +115,7 @@ export function giveToClaude(uid, item, invIds) {
   logGift({ u: uid, item, v: value, ts: Date.now(), wish: wished || undefined, worn: worn || undefined });
   bump(uid, 'gifts_given');
   info(`🎁 ${nameOf(uid)} подарил(а) Клоду ${d.ru}${wished ? ' (мечта дня!)' : ''}`);
+  hooks.spouseGift?.(uid, d); // 👑 каприз супруга Клода выполнен
   return { d, value, worn, wished, reward, warm, nToday: n };
 }
 

@@ -270,6 +270,7 @@ async function purchase(it, key, { target = null, color = '' } = {}) {
     spend(it.user.id, item.price, 'печенька');
     toPurse(item.price * purseCfg().shopShare, 'магазин', 'cookie', it.user.id);
     hooks.cookieBought?.(); // 🍪 Печенька на бирже чуть дорожает
+    hooks.spouseCookie?.(it.user.id); // 👑 каприз супруга Клода выполнен
     const m = getMood();
     setMood({ valence: Math.min(1, m.valence + 0.25), irritation: Math.max(0, m.irritation - 0.2), energy: Math.min(1, m.energy + 0.1) }, 'угостили печенькой');
     db.prepare('UPDATE users SET affinity = MIN(1, affinity + 0.03) WHERE id = ?').run(it.user.id);

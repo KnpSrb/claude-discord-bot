@@ -201,7 +201,7 @@ export function weddingPrompt(uid) {
   const w = spouse();
   if (w) {
     const d = days(w.ts);
-    if (w.uid === uid) return `Ты «женат» на собеседнике (${nameOf(uid)}) — шуточная свадьба сервера, ${d ? `${d} дн. вместе` : 'поженились сегодня'}. С ним ты особенно тёплый, иногда называешь его супругом/второй половинкой, но без пошлости.`;
+    if (w.uid === uid) return (hooks.demandPrompt?.(uid) || '') + ` Ты «женат» на собеседнике (${nameOf(uid)}) — шуточная свадьба сервера, ${d ? `${d} дн. вместе` : 'поженились сегодня'}. С ним ты особенно тёплый, иногда называешь его супругом/второй половинкой, но без пошлости.`;
     return `Ты «женат» на ${nameOf(w.uid)} (шуточная свадьба сервера). Если с тобой флиртуют — мило отшучивайся, что ты занят 💍.`;
   }
   const u = getUser(uid);
@@ -234,7 +234,7 @@ export async function onWeddingCommand(it) {
   const p = pending();
   const e = new EmbedBuilder().setColor(0xff7eb6).setTitle('💍 Семейное положение Клода');
   if (w) {
-    e.setDescription(`Женат на **${nameOf(w.uid)}** с ${new Date(w.ts).toLocaleDateString('ru-RU')} — **${days(w.ts)}** дн. вместе 💕\nГостей на свадьбе: ${(w.guests || []).length}`)
+    e.setDescription(`Женат на **${nameOf(w.uid)}** с ${new Date(w.ts).toLocaleDateString('ru-RU')} — **${days(w.ts)}** дн. вместе 💕\nГостей на свадьбе: ${(w.guests || []).length}${hooks.demandStatus?.() || ''}`)
       .setImage('attachment://wedding.png');
     await it.reply({ embeds: [e], files: [new AttachmentBuilder(renderWedding(nameOf(w.uid), w.ts), { name: 'wedding.png' })], allowedMentions: { parse: [] } });
   } else {
