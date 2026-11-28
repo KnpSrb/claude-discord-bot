@@ -264,10 +264,11 @@ function panel(r, id, x, y, w, h, hours, big = false) {
   r.text(fmtP(hi), gx + 2, gy + 2, { k: 1, color: '#6f655b' });
   r.text(fmtP(lo), gx + 2, gy + gh - 9, { k: 1, color: '#6f655b' });
 }
-export function marketPng() {
+/** Все монеты на одной картинке; hours — за какой срок графики (24 — сутки, 168 — неделя) */
+export function marketPng(hours = 24) {
   const W = 640, H = 380, r = new Raster(W, H, '#14100c');
-  r.text('КРИПТОБИРЖА КЛОДА', W / 2, 8, { k: 2, color: '#ffd34d', align: 'center', shadow: '#000000' });
-  IDS.forEach((id, i) => panel(r, id, 8 + (i % 2) * 316, 30 + Math.floor(i / 2) * 174, 308, 168, 24));
+  r.text(hours >= 48 ? `КРИПТОБИРЖА КЛОДА · ${Math.round(hours / 24)} ДНЕЙ` : 'КРИПТОБИРЖА КЛОДА', W / 2, 8, { k: 2, color: '#ffd34d', align: 'center', shadow: '#000000' });
+  IDS.forEach((id, i) => panel(r, id, 8 + (i % 2) * 316, 30 + Math.floor(i / 2) * 174, 308, 168, hours));
   return r.png();
 }
 export function coinPng(id, hours = 24) {
