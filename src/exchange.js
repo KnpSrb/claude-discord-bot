@@ -1,7 +1,8 @@
 /**
  * 💱 Криптобиржа Клода — внутриигровая крипта за пиксель-монеты. Работает круглосуточно, как настоящая.
  *  Монеты: 🟧 CLC Клодкоин (основная), 🐶 PXD ПиксельДог (мем-коин: пампы и раг-пуллы), 🐟 FSH Рыбкоин,
- *          🧊 ICE АйсДоллар (стейблкоин ≈ 1 монета).
+ *          🧊 ICE АйсДоллар (стейблкоин ≈ 1 монета), 🐱 MEOW Котокоин, ⛏️ ORE Рудкоин (цифровое золото),
+ *          🌙 MOON Лунакоин (огромные пампы и дампы, но всегда возвращается), 🍪 CKE Печенька (растёт, когда Клода угощают).
  *  Цена: каждые 5 минут — случайное блуждание (лог-цена) с возвратом к «справедливой» цене, которая сама медленно гуляет.
  *  Сделки двигают цену (стакан): купил на C монет → получаешь q = L·ln(1 + C/(p·L)), цена × e^(q/L); продажа — зеркально.
  *  Такой рынок не зависит от пути: купить-продать кусками выгоднее не выйдет, а комиссия 1% (Клоду) съедает «качели».
@@ -19,6 +20,9 @@ import { wallet, addCoins, COIN, debtBlock } from './economy.js';
 import { toPurse } from './purse.js';
 import { Raster } from './pixel.js';
 import { info, warn } from './logger.js';
+import { hooks } from './hooks.js';
+import { getSettings } from './settings.js';
+import { local } from './time.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS cx_price (coin TEXT, ts INTEGER, p REAL);
@@ -39,6 +43,14 @@ export const COINS = {
     about: 'Пахнет рыбой и стабильностью. Почти.' },
   ICE: { name: 'АйсДоллар', emoji: '🧊', color: '#9fe3ff', base: 1, vol: 0.0004, rev: 0.12, avol: 0, drift: 0, L: 1e6, ev: 1 / 2000, stable: true,
     about: 'Стейблкоин: держит курс около 1 монеты. Тихая гавань (обычно).' },
+  MEOW: { name: 'Котокоин', emoji: '🐱', color: '#ff9ad5', base: 10, vol: 0.007, rev: 0.003, avol: 0.0015, drift: 0.0000015, L: 6000, ev: 1 / 600,
+    about: 'Котики правят интернетом. Растёт от мемов с котами, падает, когда кот роняет кружку.' },
+  ORE: { name: 'Рудкоин', emoji: '⛏️', color: '#c9a66b', base: 50, vol: 0.0025, rev: 0.004, avol: 0.0008, drift: 0.000002, L: 8000, ev: 1 / 900,
+    about: 'Цифровое золото шахтёров: медленно, надёжно, немного скучно. Для тех, кто копит.' },
+  MOON: { name: 'Лунакоин', emoji: '🌙', color: '#a77bff', base: 0.5, vol: 0.012, rev: 0.004, avol: 0.002, drift: 0, L: 60000, ev: 1 / 500,
+    about: 'Летит на Луну или в канаву — третьего не дано. Пампы в разы, но всегда возвращается к своей цене.' },
+  CKE: { name: 'Печенька', emoji: '🍪', color: '#e8a84c', base: 2, vol: 0.005, rev: 0.003, avol: 0.0012, drift: 0.0000025, L: 15000, ev: 1 / 700,
+    about: 'Любимая валюта Клода. Каждая печенька из магазина чуть поднимает курс.' },
 };
 const IDS = Object.keys(COINS);
 const nameOf = (id) => getUser(id)?.display_name || 'кто-то';
@@ -61,8 +73,20 @@ function state() {
     simulate(s, Math.floor((Date.now() - s.ts) / STEP), null); // история за 3 дня, чтобы графики не были пустыми
     kv.set('cx:state', s);
   }
+  const fresh = IDS.filter((id) => !s.c[id]);
+  if (fresh.length) {
+    const tmp = { ts: s.ts - 3 * 864e5, c: {} };
+    for (const id of fresh) tmp.c[id] = { lp: Math.log(COINS[id].base), la: Math.log(COINS[id].base) };
+    simulate(tmp, Math.floor((s.ts - tmp.ts) / STEP), null, fresh);
+    for (const id of fresh) s.c[id] = tmp.c[id];
+    kv.set('cx:state', s);
+    info(`💱 Новые монеты на бирже: ${fresh.join(', ')}`);
+  }
   return s;
 }
+/** Толкнуть курс на k (0.015 = +1.5%) — например, печенька из магазина */
+export function nudge(id, k) { const s = state(); if (!s.c[id]) return; s.c[id].lp += Math.log(1 + k); save(s); }
+hooks.cookieBought = () => nudge('CKE', 0.015);
 const save = (s) => kv.set('cx:state', s);
 export const price = (id) => Math.exp(state().c[id].lp);
 export function priceAt(id, ts) {
@@ -79,21 +103,37 @@ const NEWS = {
   PXD: [
     { p: 0.55, k: [0.5, 1.5], t: 'ПиксельДог залетел в тренды: «to the moon» 🚀' },
     { p: 0.3, k: [-0.35, -0.15], t: 'Кит слил мешок ПиксельДога' },
-    { p: 0.15, k: [-0.75, -0.5], t: 'Раг-пулл! Разработчики ПиксельДога ушли в закат с ликвидностью' },
+    { p: 0.15, k: [-0.75, -0.5], t: 'Раг-пулл! Разработчики ПиксельДога ушли в закат с ликвидностью', rug: true },
   ],
   FSH: [
     { p: 0.5, k: [0.05, 0.12], t: 'Рыбный сезон: улов на сервере растёт' },
     { p: 0.5, k: [-0.1, -0.04], t: 'Рыба не клюёт — Рыбкоин проседает' },
   ],
   ICE: [{ p: 1, k: [-0.06, -0.03], t: 'Депег! АйсДоллар оторвался от монеты (но обычно возвращается)' }],
+  MEOW: [
+    { p: 0.5, k: [0.06, 0.18], t: 'Кот Клода снова в трендах — Котокоин мурчит' },
+    { p: 0.5, k: [-0.15, -0.05], t: 'Кот уронил кружку с биржевого стола — Котокоин падает' },
+  ],
+  ORE: [
+    { p: 0.5, k: [0.04, 0.1], t: 'Шахту завалило — руды мало, Рудкоин дорожает' },
+    { p: 0.5, k: [-0.08, -0.03], t: 'Шахтёры нашли новую жилу — Рудкоин чуть дешевеет' },
+  ],
+  MOON: [
+    { p: 0.45, k: [0.8, 2], t: 'Лунакоин летит на Луну! 🚀🌕' },
+    { p: 0.55, k: [-0.4, -0.25], t: 'Лунакоин упал в канаву (но обычно выбирается)' },
+  ],
+  CKE: [
+    { p: 0.6, k: [0.05, 0.15], t: 'Клода завалили печеньками — Печенька в цене' },
+    { p: 0.4, k: [-0.12, -0.04], t: 'Клод сел на диету — Печенька дешевеет' },
+  ],
 };
 /** n шагов рынка. news — куда складывать события (или null) */
-function simulate(s, n, news) {
+function simulate(s, n, news, ids = IDS) {
   n = Math.min(n, 3 * 288 + 1);
   const ins = db.prepare('INSERT INTO cx_price (coin, ts, p) VALUES (?,?,?)');
   for (let i = 0; i < n; i++) {
     s.ts += STEP;
-    for (const id of IDS) {
+    for (const id of ids) {
       const C = COINS[id], x = s.c[id];
       x.la += C.drift + C.avol * gauss();
       x.lp += C.rev * (x.la - x.lp) + C.vol * gauss();
@@ -102,7 +142,7 @@ function simulate(s, n, news) {
         for (const it of NEWS[id]) { if (r < it.p) { e = it; break; } r -= it.p; }
         const k = e.k[0] + Math.random() * (e.k[1] - e.k[0]);
         x.lp += Math.log(1 + k);
-        if (k < -0.4) x.la += Math.log(1 + k) * 0.7; // раг-пулл: справедливая цена тоже падает
+        if (e.rug) x.la += Math.log(1 + k) * 0.7; // раг-пулл: справедливая цена тоже падает
         news.push({ id, k, t: e.t });
       }
       x.lp = Math.max(Math.log(0.001), x.lp);
@@ -266,7 +306,8 @@ function panel(r, id, x, y, w, h, hours, big = false) {
 }
 /** Все монеты на одной картинке; hours — за какой срок графики (24 — сутки, 168 — неделя) */
 export function marketPng(hours = 24) {
-  const W = 640, H = 380, r = new Raster(W, H, '#14100c');
+  const rows = Math.ceil(IDS.length / 2);
+  const W = 640, H = 30 + rows * 174 + 2, r = new Raster(W, H, '#14100c');
   r.text(hours >= 48 ? `КРИПТОБИРЖА КЛОДА · ${Math.round(hours / 24)} ДНЕЙ` : 'КРИПТОБИРЖА КЛОДА', W / 2, 8, { k: 2, color: '#ffd34d', align: 'center', shadow: '#000000' });
   IDS.forEach((id, i) => panel(r, id, 8 + (i % 2) * 316, 30 + Math.floor(i / 2) * 174, 308, 168, hours));
   return r.png();
@@ -333,6 +374,9 @@ export async function exchangeTick(bot, mainChannelId) {
     info(`💱 Новость: ${nw.t} (${nw.id} ${sgn(nw.k)})`);
     const ch = mainChannelId?.();
     if (!ch || !bot?.isReady?.()) continue;
+    const dk = `cx:news:${local().key}`, posted = kv.get(dk) || 0;
+    if (posted >= (getSettings().exchange?.newsPerDay ?? 4) && Math.abs(nw.k) < 0.4) continue; // мелкие новости сверх лимита — только в лог
+    kv.set(dk, posted + 1);
     await bot.send(ch, {
       content: `📰 **Крипто-новости:** ${nw.t}\n${COINS[nw.id].emoji} **${nw.id}** ${sgn(nw.k)} → **${fmtP(price(nw.id))}** ${COIN} · /crypto рынок`,
       files: [new AttachmentBuilder(coinPng(nw.id, 24), { name: 'coin.png' })],
@@ -392,4 +436,4 @@ export async function onExchangeComponent(it) {
   return true;
 }
 
-export const __t = { state, simulate, buyRaw, sellRaw, hold, qtyForNet };
+export const __t = { state, simulate, buyRaw, sellRaw, hold, qtyForNet, NEWS, STEP };

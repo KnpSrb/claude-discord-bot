@@ -166,7 +166,13 @@ console.log('\n=== 8. Мины (24 клетки, множитель = честн
         if (!boom) { paid += Math.floor(bet * minesMult(bombs, k)); wins++; }
       }
       parts.push(`до ${target} кл.: ${pct(paid / (R * 100))} (успех ${pct(wins / R)})`);
-      if (Math.abs(paid / (R * 100) - MINES.edge) > 0.02) fail(`мины ${bombs}б/${target}кл: отдача ${pct(paid / (R * 100))} далеко от ${pct(MINES.edge)}`);
+      // точная отдача по формуле + допуск по случайности: при редком выигрыше с большим множителем разброс большой
+      let p = 1;
+      for (let i = 0; i < target; i++) p *= (MINES.cells - bombs - i) / (MINES.cells - i);
+      const m = minesMult(bombs, target), exact = p * Math.floor(100 * m) / 100;
+      const tol = Math.max(0.02, 4 * m * Math.sqrt(p * (1 - p) / R));
+      if (Math.abs(exact - MINES.edge) > 0.01) fail(`мины ${bombs}б/${target}кл: точная отдача ${pct(exact)} далеко от ${pct(MINES.edge)}`);
+      if (Math.abs(paid / (R * 100) - exact) > tol) fail(`мины ${bombs}б/${target}кл: симуляция ${pct(paid / (R * 100))} далеко от точной ${pct(exact)} (допуск ±${pct(tol)})`);
     }
     console.log(`  ${bombs} бомб(ы): ${parts.join(' · ')} · максимум ×${minesMult(bombs, MINES.cells - bombs)}`);
     if (minesMult(bombs, MINES.cells - bombs) > MINES.cap) fail(`мины: множитель выше потолка ×${MINES.cap}`);
