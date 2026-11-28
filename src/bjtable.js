@@ -249,6 +249,14 @@ const tourButtons = (t) => (t.phase === 'done' ? [] : [new ActionRowBuilder().ad
 )]);
 const tourMsg = (t) => ({ content: tourText(t), components: tourButtons(t), allowedMentions: { parse: [] } });
 
+/** Сообщение о старте — сразу с кнопкой «Играть» (анонс к этому времени уже далеко вверху) */
+function startMsg(t, ids, again = false) {
+  return {
+    content: `🏆 **Турнир по блэкджеку ${again ? 'идёт' : 'начался'}!** ${ids.map((u) => `<@${u}>`).join(' ')}\nЖми «🃏 Играть» прямо здесь — турнир идёт до <t:${Math.floor(t.endAt / 1000)}:t> (<t:${Math.floor(t.endAt / 1000)}:R>). Играть можно и без записи.`,
+    components: tourButtons(t), allowedMentions: { users: ids },
+  };
+}
+
 function joinTour(t, uid, name) {
   if (!t.players[uid]) t.players[uid] = { name, chips: tourCfg().chips, hand: 0, cur: null, done: false };
   return t.players[uid];
@@ -327,10 +335,12 @@ export async function bjTourTick(bot, mainChannel, now = Date.now()) {
     saveTour(t);
     await editMsg();
     const ids = Object.keys(t.players);
-    await bot.send(t.ch, { content: `🏆 **Турнир по блэкджеку начался!** ${ids.map((u) => `<@${u}>`).join(' ')}\nЖми «🃏 Играть» под анонсом — у тебя ${c.minutes} минут.`, allowedMentions: { users: ids } }).catch(() => {});
+    await bot.send(t.ch, startMsg(t, ids)).catch(() => {});
     info('🏆 Турнир по блэкджеку: старт');
     return;
   }
+  // повторить сообщение о старте с кнопкой (kv bjtour:ping)
+  if (t.phase === 'live' && kv.get('bjtour:ping')) { kv.del('bjtour:ping'); await bot.send(t.ch, startMsg(t, Object.keys(t.players), true)).catch(() => {}); }
   if (t.phase === 'live') {
     const all = Object.values(t.players);
     if (now >= t.endAt || (all.length && all.every((p) => p.done) && now >= t.startAt + 5 * 60e3)) return finishTour(bot, t);
