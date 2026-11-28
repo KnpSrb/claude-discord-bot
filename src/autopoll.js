@@ -40,7 +40,7 @@ export async function autoPollTick(bot, { force = false } = {}) {
 Не повторяй прошлые вопросы: ${done.slice(-10).join(' | ') || '—'}.
 Ответь строго JSON: {"intro": "твоя короткая фраза-зазывалка, до 100 символов", "question": "вопрос, до 120 символов", "options": ["2–4 варианта, каждый до 40 символов"]}` },
       { role: 'user', content: recent.map((m) => `${m.author_name}: ${(m.content || '').slice(0, 150)}`).join('\n') },
-    ], { json: true, maxTokens: 400, temperature: 1, timeoutMs: 20000, deadlineMs: 40000 });
+    ], { json: true, maxTokens: 400, temperature: 1, timeoutMs: 20000, deadlineMs: 40000, background: true });
     q = JSON.parse(res.text.slice(res.text.indexOf('{'), res.text.lastIndexOf('}') + 1));
   } catch (e) { warn(`Автоопрос: ${e.message}`); return null; }
   const options = [...new Set((q.options || []).map((o) => String(o).trim()).filter(Boolean))].slice(0, 4);

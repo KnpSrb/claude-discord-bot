@@ -635,6 +635,56 @@
           <div id="stFriendLog"></div>
         </div>
 
+        <div class="card" style="margin-bottom:16px">
+          <h3>📣 Клод сам постит</h3>
+          <p class="hint" style="margin-top:-6px">Факты, вопросы, загадки, воспоминания из чата, мысли, советы, рекомендации, «выбери одно» и пиксель-арт — в основной канал. Не постит, если люди молчат после двух его сообщений, и не сразу после мема, цитаты или опроса. Сохраняется общей кнопкой «Сохранить».</p>
+          <div class="form-grid">
+            <label class="f"><span>Постов в день, макс.</span><input type="number" min="1" max="30" data-path="autoPost.maxPerDay" data-type="num"></label>
+            <label class="f"><span>Перерыв между постами, мин</span><input type="number" min="10" max="600" data-path="autoPost.minGapMin" data-type="num"></label>
+            <label class="f"><span>Постить с (час)</span><input type="number" min="0" max="23" data-path="autoPost.activeFrom" data-type="num"></label>
+            <label class="f"><span>до (час)</span><input type="number" min="1" max="24" data-path="autoPost.activeTo" data-type="num"></label>
+            <label class="f"><span>Шанс поста при проверке <b data-out="autoPost.chance"></b></span><input type="range" min="0.05" max="1" step="0.05" data-path="autoPost.chance" data-type="num"></label>
+          </div>
+          <div class="row" style="margin-top:10px;flex-wrap:wrap">
+            <label class="check"><input type="checkbox" data-path="autoPost.enabled"> Автопосты включены</label>
+            <label class="check"><input type="checkbox" data-path="autoPost.learn"> 📈 Учиться на реакциях</label>
+            <label class="check"><input type="checkbox" data-path="autoPost.followTopic"> 💬 Подхватывать тему чата</label>
+          </div>
+          <h3 style="margin-top:14px">Виды контента</h3>
+          <div class="row" style="flex-wrap:wrap">
+            <label class="check"><input type="checkbox" data-path="autoPost.types.fact"> 🧠 Факт</label>
+            <label class="check"><input type="checkbox" data-path="autoPost.types.question"> ❓ Вопрос дня</label>
+            <label class="check"><input type="checkbox" data-path="autoPost.types.riddle"> 🧩 Загадка</label>
+            <label class="check"><input type="checkbox" data-path="autoPost.types.memory"> 📜 Как это было</label>
+            <label class="check"><input type="checkbox" data-path="autoPost.types.thought"> 💭 Мысль</label>
+            <label class="check"><input type="checkbox" data-path="autoPost.types.tip"> 💡 Совет</label>
+            <label class="check"><input type="checkbox" data-path="autoPost.types.rec"> ✨ Клод советует</label>
+            <label class="check"><input type="checkbox" data-path="autoPost.types.choice"> ⚖️ Выбор</label>
+            <label class="check"><input type="checkbox" data-path="autoPost.types.art"> 🎨 Пиксель-арт</label>
+          </div>
+          <h3 style="margin-top:14px">Остальная активность</h3>
+          <div class="form-grid">
+            <label class="f"><span>Заговорить после тишины, мин</span><input type="number" min="10" max="600" data-path="proactive.idleMinutes" data-type="num"></label>
+            <label class="f"><span>Заговаривать не чаще, ч</span><input type="number" min="0.5" max="24" step="0.5" data-path="proactive.cooldownHours" data-type="num"></label>
+            <label class="f"><span>Автомемов в день</span><input type="number" min="0" max="30" data-path="autoMeme.maxPerDay" data-type="num"></label>
+            <label class="f"><span>Цитат в день</span><input type="number" min="0" max="10" data-path="autoQuote.maxPerDay" data-type="num"></label>
+            <label class="f"><span>Опросов в день</span><input type="number" min="0" max="10" data-path="autoPoll.maxPerDay" data-type="num"></label>
+          </div>
+          <div class="row" style="margin-top:10px;flex-wrap:wrap">
+            <label class="check"><input type="checkbox" data-path="proactive.enabled"> Сам начинает разговор в тишине</label>
+            <label class="check"><input type="checkbox" data-path="autoMeme.enabled"> 🖼️ Автомемы</label>
+          </div>
+          <h3 style="margin-top:14px">Чему научился</h3>
+          <div id="stAutoPost"><span class="hint">Загрузка…</span></div>
+          <div class="row" style="margin-top:10px">
+            <select id="stApType"><option value="">любой вид</option></select>
+            <button class="btn sm" id="stApNow">Запостить сейчас</button>
+            <span id="stApOut" class="hint"></span>
+          </div>
+          <h3 style="margin-top:14px">Последние автопосты</h3>
+          <div id="stApLog"></div>
+        </div>
+
         <div class="grid g2" style="margin-bottom:16px">
           <div class="card">
             <h3>🎄 Новый год и Wrapped</h3>

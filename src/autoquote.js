@@ -44,7 +44,7 @@ export async function autoQuoteTick(bot, { force = false } = {}) {
     const res = await chat([
       { role: 'system', content: `${getSettings().persona}\n\nТы выбираешь из недавних сообщений чата ОДНУ фразу, достойную «увековечивания» в цитатник: самую смешную, меткую, абсурдную или мудрую. Если ничего достойного нет — так и скажи. Ответь строго JSON: {"index": номер или -1, "comment": "твоя короткая подпись к цитате, до 80 символов"}` },
       { role: 'user', content: cands.map((m, i) => `${i}. ${m.author_name}: ${m.content}`).join('\n') },
-    ], { json: true, maxTokens: 200, temperature: 0.8, timeoutMs: 20000, deadlineMs: 40000 });
+    ], { json: true, maxTokens: 200, temperature: 0.8, timeoutMs: 20000, deadlineMs: 40000, background: true });
     const j = JSON.parse(res.text.slice(res.text.indexOf('{'), res.text.lastIndexOf('}') + 1));
     if (Number.isInteger(j.index) && cands[j.index]) { pick = cands[j.index]; comment = String(j.comment || '').slice(0, 120); }
   } catch (e) { warn(`Автоцитата: ${e.message}`); return null; }

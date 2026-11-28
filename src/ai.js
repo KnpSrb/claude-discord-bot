@@ -114,6 +114,44 @@ function countUsage(provider, field, n = 1) {
 }
 setInterval(() => { if (usageDirty) { kv.set('usage', usage); usageDirty = false; } }, 10000).unref();
 
+/* ---------- лимиты моделей: запросов в минуту и в сутки ---------- */
+// Бесплатный Gemini: у flash-lite — 20 запросов в минуту и 500 в сутки, на каждую модель отдельно.
+// Сутки у Google считаются по тихоокеанскому времени. Правила можно поменять в settings.ai.rateLimits.
+export const RATE_DEFAULT = [{ match: '^gemini/.*flash-lite', rpm: 20, rpd: 500 }];
+const rateRules = () => getSettings().ai?.rateLimits || RATE_DEFAULT;
+const rateRule = (id) => rateRules().find((r) => { try { return new RegExp(r.match).test(id); } catch { return false; } });
+const pacificDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+const minuteLog = new Map(); // id -> [метки времени запросов]
+let dayLog = kv.get('aiModelDay', {});
+function dayCount(id) { const d = pacificDay(); if (!dayLog[d]) dayLog = { [d]: {} }; return dayLog[d][id] || 0; }
+/** Сколько ждать до свободного места (мс); Infinity — сутки выбраны. reserve — доля суток, которую фоновые задачи не трогают */
+export function rateWait(id, { reserve = 0 } = {}) {
+  const r = rateRule(id);
+  if (!r) return 0;
+  if (r.rpd && dayCount(id) >= r.rpd * (1 - reserve)) return Infinity;
+  if (!r.rpm) return 0;
+  const now = Date.now();
+  const log = (minuteLog.get(id) || []).filter((t) => t > now - 60e3);
+  minuteLog.set(id, log);
+  return log.length < r.rpm ? 0 : log[log.length - r.rpm] + 60e3 - now + 50;
+}
+function rateTake(id, at = Date.now()) {
+  if (!rateRule(id)) return;
+  minuteLog.set(id, [...(minuteLog.get(id) || []), at]);
+  const d = pacificDay(); dayCount(id);
+  dayLog[d][id] = (dayLog[d][id] || 0) + 1;
+  kv.set('aiModelDay', dayLog);
+}
+export const __rate = { rateTake, rateRule };
+/** Для панели и тестов: сколько потрачено у моделей с лимитами */
+export function rateStatus() {
+  const now = Date.now(), d = pacificDay();
+  return Object.entries(dayLog[d] || {}).map(([id, n]) => {
+    const r = rateRule(id) || {};
+    return { id, today: n, rpd: r.rpd || null, lastMinute: (minuteLog.get(id) || []).filter((t) => t > now - 60e3).length, rpm: r.rpm || null };
+  });
+}
+
 export function usageToday() {
   const now = Date.now();
   const u = usage[today()] || {};
@@ -241,11 +279,20 @@ export async function chat(messages, opts = {}) {
     if ((providerDown.get(c.provider) || 0) > Date.now()) return null;
     if (left() < 3000) throw new Error(`ИИ не успел ответить за ${Math.round(opts.deadlineMs / 1000)}с. ${errors.slice(-3).join(' | ')}`);
     tried.add(c.id);
+    // лимит модели: в минуту — подождать, если недолго; за сутки — сразу к следующей модели
+    const wait = rateWait(c.id, { reserve: opts.background ? 0.2 : 0 });
+    if (wait === Infinity) { errors.push(`${c.id}: суточный лимит${opts.background ? ' (фону оставлен запас для ответов людям)' : ''}`); return null; }
+    if (wait > 0) {
+      if (wait > Math.min(opts.maxRateWaitMs ?? 20000, left() - 5000)) { errors.push(`${c.id}: лимит в минуту, ждать ${Math.ceil(wait / 1000)}с`); return null; }
+      rateTake(c.id, Date.now() + wait);
+      await sleep(wait);
+    } else rateTake(c.id);
     const tStart = Date.now();
     const m = hasImages && !isVisionModel(c.model) ? textOnly(msgs) : msgs;
     opts = { ...opts, timeoutMs: Math.min(opts.timeoutMs ?? 35000, left()) };
     let r = await callOnce(c, m, opts);
-    if (!r.ok && r.formatErr && opts.json) r = await callOnce(c, m, { ...opts, json: false });
+    if (!r.ok && r.formatErr && opts.json) { rateTake(c.id); r = await callOnce(c, m, { ...opts, json: false }); }
+    if (!r.ok && r.tooShort) rateTake(c.id);
     if (!r.ok && r.tooShort) r = await callOnce(c, m, { ...opts, lastTry: true, maxTokens: Math.min(4000, (opts.maxTokens ?? getSettings().ai.maxTokens) * 4) });
     recordPerf(c.id, Date.now() - tStart, r.ok);
     countUsage(c.provider, r.ok ? 'ok' : 'errors');

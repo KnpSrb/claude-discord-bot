@@ -575,7 +575,7 @@ async function renderSettings() {
     ? ch.discord.map((c) => `<span class="chip ${sel.has(c.id) ? 'on' : ''}" data-id="${esc(c.id)}">#${esc(c.name)} <span class="hint">${esc(c.guild)}</span></span>`).join('')
     : '<span class="hint">Каналы появятся, когда бот подключится к Discord.</span>';
   $$('#stChannels .chip').forEach((c) => c.onclick = () => c.classList.toggle('on'));
-  renderSessions(); renderBackups(); renderFriends();
+  renderSessions(); renderBackups(); renderFriends(); renderAutoPost();
   $$('.ch-select').forEach((sel) => {
     const v = getPath(state.settings, sel.dataset.path) || '';
     sel.innerHTML = '<option value="">самый активный канал</option>' + ch.discord.map((c) => `<option value="${esc(c.id)}">#${esc(c.name)}</option>`).join('');
@@ -1327,6 +1327,25 @@ async function initScan() {
     try { renderScan(await api('/api/chatmod/scan', { body: { limit: +$('#cmScanN').value || 250 } })); } catch (e) { toast(e.message); }
   };
 }
+
+/* ---------------- Клод сам постит ---------------- */
+async function renderAutoPost() {
+  const d = await api('/api/autopost').catch(() => null);
+  if (!d) return;
+  const max = Math.max(...d.stats.map((s) => s.base * s.mult), 1);
+  $('#stAutoPost').innerHTML = `<div class="table-wrap"><table><tr><th>Вид</th><th>Постов оценено</th><th>Средняя отдача</th><th>Вес</th></tr>${d.stats.map((s) => `<tr style="${s.enabled ? '' : 'opacity:.45'}">
+    <td>${esc(s.name)}</td><td>${s.posts}</td><td>${s.posts ? s.avg : '—'}</td>
+    <td><div style="display:flex;align-items:center;gap:8px"><div style="height:8px;border-radius:4px;background:var(--accent,#d97757);width:${Math.round((s.base * s.mult) / max * 120)}px"></div><span class="hint">${s.mult === 1 ? '' : s.mult > 1 ? '↑ ×' + s.mult : '↓ ×' + s.mult}</span></div></td></tr>`).join('')}</table></div>
+    <p class="hint">Отдача = ответы на пост ×3 + реакции ×2 + сообщения в чате за 30 минут после ×0.5. Считается через час после поста; вид, который заходит лучше остальных, выпадает чаще (до ×2.5).</p>`;
+  const sel = $('#stApType');
+  if (sel.options.length < 2) sel.innerHTML += d.stats.map((s) => `<option value="${esc(s.type)}">${esc(s.name)}</option>`).join('');
+  const names = Object.fromEntries(d.stats.map((s) => [s.type, s.name]));
+  $('#stApLog').innerHTML = d.log.length ? d.log.map((p) => `<div class="list-row"><span>${esc(names[p.type] || p.type)}${p.topic ? ` <span class="hint">· тема «${esc(p.topic)}»</span>` : ''}</span>
+    <span class="hint">${new Date(p.at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${p.scored ? `отдача ${p.score} (ответов ${p.replies}, реакций ${p.reacts})` : 'оценю через час'}</span></div>`).join('') : '<span class="hint">Пока не было</span>';
+}
+$('#stApNow').onclick = async () => {
+  try { await api('/api/autopost/now', { body: { type: $('#stApType').value } }); $('#stApOut').textContent = 'Клод запостит в течение ~20 секунд'; setTimeout(renderAutoPost, 30000); } catch (e) { $('#stApOut').textContent = e.message; }
+};
 
 /* ---------------- Клод пишет друзьям ---------------- */
 async function renderFriends() {

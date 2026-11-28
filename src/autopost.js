@@ -4,7 +4,9 @@
  * «выбери одно» с реакциями и пиксель-арт.
  * Раз в 10 минут, днём; не чаще maxPerDay и minGapMin; не постит, если последние 2 сообщения канала — его же
  * (чат молчит — не надо засыпать его контентом) и если 20 минут назад уже был другой автопост.
- * Вид контента не повторяется подряд; без ИИ — берёт заготовки. Настройки — autoPost.
+ * Вид контента не повторяется подряд; без ИИ — берёт заготовки. Настройки — autoPost (types — какие виды включены).
+ * Учится: через час после поста считает ответы, реакции и оживление чата и чаще выбирает виды, которые заходят.
+ * Тема: если в чате за последний час живой разговор, факт/вопрос/загадка/совет/выбор делаются по этой теме.
  */
 import { AttachmentBuilder } from 'discord.js';
 import { db, getUser, kv, saveMessage } from './db.js';
@@ -19,7 +21,7 @@ import { aiBudgetLow } from './guardian.js';
 import { dndOn } from './sentinel.js';
 import { info, warn } from './logger.js';
 
-const cfg = () => ({ enabled: true, maxPerDay: 8, minGapMin: 50, chance: 0.5, activeFrom: 10, activeTo: 23, ...(getSettings().autoPost || {}) });
+const cfg = () => ({ enabled: true, maxPerDay: 8, minGapMin: 50, chance: 0.5, activeFrom: 10, activeTo: 23, learn: true, followTopic: true, types: {}, ...(getSettings().autoPost || {}) });
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const noAI = () => process.env.CLAUDE_NO_AI === '1' || aiBudgetLow();
 
@@ -109,17 +111,31 @@ function fb(type) {
   return list[i];
 }
 
+/** Живой разговор за последний час — строки для ИИ, иначе null */
+export function chatTopic(ch, now = Date.now()) {
+  if (!ch || cfg().followTopic === false) return null;
+  const rows = db.prepare(`SELECT author_name, content FROM messages WHERE channel_id = ? AND is_bot = 0 AND created_at > ? AND length(content) > 3
+    AND content NOT LIKE '%http%' ORDER BY created_at DESC LIMIT 30`).all(ch, now - 3.6e6);
+  if (rows.length < 8) return null;
+  return rows.reverse().map((m) => `${m.author_name}: ${m.content.slice(0, 150)}`).join('\n');
+}
+let topicCtx = null; // тема на время одного поста
+
 async function askAI(task, maxTokens = 300) {
   if (noAI()) return null;
   try {
+    const topic = topicCtx ? `\n\nВот о чём сейчас говорят в чате:\n${topicCtx}\n\nЕсли видна понятная тема разговора — сделай пост ПО ЭТОЙ ТЕМЕ (так, чтобы было ясно, что ты следишь за беседой), и верни "topic": "тема в 1–3 словах". Если темы нет — пост на свою тему и "topic": "".` : '';
     const res = await chat([
-      { role: 'system', content: `${getSettings().persona}\n\nТы сам, без просьбы, публикуешь пост в чат сервера друзей. ${task}\nОтветь строго JSON, без пояснений. Без оскорблений, политики и упоминаний людей.` },
+      { role: 'system', content: `${getSettings().persona}\n\nТы сам, без просьбы, публикуешь пост в чат сервера друзей. ${task}${topic}\nОтветь строго JSON, без пояснений. Без оскорблений, политики и упоминаний людей. Не цитируй сообщения людей дословно.` },
       { role: 'user', content: 'Твой пост:' },
-    ], { json: true, maxTokens, temperature: 1, timeoutMs: 25000, deadlineMs: 45000 });
+    ], { json: true, maxTokens, temperature: 1, timeoutMs: 25000, deadlineMs: 45000, background: true });
     const t = res.text;
-    return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
+    const j = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
+    if (topicCtx && j?.topic) lastTopic = str(j.topic, 40);
+    return j;
   } catch (e) { warn(`Автопост: ИИ не ответил (${e.message}) — беру заготовку`); return null; }
 }
+let lastTopic = null;
 const str = (v, n = 400) => String(v ?? '').replace(/\[\[[^\]]*\]\]/g, '').trim().slice(0, n);
 
 /* ---------- виды контента: каждый возвращает { content, files?, react? } или null ---------- */
@@ -175,14 +191,64 @@ const MAKERS = {
   },
 };
 export const TYPES = Object.keys(MAKERS);
+export const TYPE_NAMES = { fact: '🧠 Факт', question: '❓ Вопрос дня', riddle: '🧩 Загадка', memory: '📜 Как это было', thought: '💭 Мысль', tip: '💡 Совет', rec: '✨ Клод советует', choice: '⚖️ Выбор', art: '🎨 Пиксель-арт' };
 const WEIGHTS = { fact: 3, question: 3, riddle: 2, memory: 2, thought: 2, tip: 1, rec: 2, choice: 2, art: 1 };
+const enabledType = (t) => cfg().types?.[t] !== false;
 
-function chooseType(only) {
+/* ---------- обучение на реакциях ---------- */
+const SCORE_AFTER = 60 * 60e3; // через час после поста
+/** Оценка поста: ответы на него ×3, реакции людей ×2, сообщения в чате за 30 минут после ×0.5 (до 10) */
+export async function scorePost(bot, p) {
+  const replies = db.prepare('SELECT COUNT(*) AS n FROM messages WHERE reply_to = ? AND is_bot = 0').get(p.id)?.n || 0;
+  const after = db.prepare('SELECT COUNT(*) AS n FROM messages WHERE channel_id = ? AND is_bot = 0 AND created_at > ? AND created_at < ?').get(p.ch, p.at, p.at + 30 * 60e3)?.n || 0;
+  let reacts = 0;
+  try {
+    const ch = await bot.channel?.(p.ch);
+    const m = await ch?.messages?.fetch?.(p.id);
+    for (const r of m?.reactions?.cache?.values?.() || []) reacts += Math.max(0, (r.count || 0) - (r.me ? 1 : 0));
+  } catch { /* сообщение удалили — считаем без реакций */ }
+  return { replies, reacts, after, score: replies * 3 + reacts * 2 + Math.min(after, 10) * 0.5 };
+}
+async function learnTick(bot, now) {
+  const log = kv.get('autoPost:log') || [];
+  const due = log.filter((p) => !p.scored && now - p.at > SCORE_AFTER);
+  if (!due.length) return;
+  const sc = kv.get('autoPost:score') || {};
+  for (const p of due) {
+    const r = await scorePost(bot, p);
+    Object.assign(p, r, { scored: true });
+    const t = (sc[p.type] ||= { n: 0, avg: 0 });
+    t.avg = t.n ? t.avg * 0.7 + r.score * 0.3 : r.score; // свежие посты весят больше
+    t.n++;
+  }
+  kv.set('autoPost:score', sc);
+  kv.set('autoPost:log', log.slice(-60));
+}
+/** Множитель веса вида по прошлым постам: 0.4…2.5 (пока постов меньше двух — 1) */
+export function learnedMult(t) {
+  if (cfg().learn === false) return 1;
+  const sc = kv.get('autoPost:score') || {};
+  const known = Object.values(sc).filter((x) => x.n >= 2);
+  if (!sc[t] || sc[t].n < 2 || !known.length) return 1;
+  const mean = known.reduce((a, x) => a + x.avg, 0) / known.length;
+  return Math.min(2.5, Math.max(0.4, (sc[t].avg + 1) / (mean + 1)));
+}
+/** Для панели: виды, вес, сколько постов и средняя отдача */
+export function autoPostStats() {
+  const sc = kv.get('autoPost:score') || {};
+  return TYPES.map((t) => ({ type: t, name: TYPE_NAMES[t], enabled: enabledType(t), base: WEIGHTS[t], mult: +learnedMult(t).toFixed(2), posts: sc[t]?.n || 0, avg: +(sc[t]?.avg || 0).toFixed(1) }));
+}
+export const autoPostLog = () => (kv.get('autoPost:log') || []).slice(-15).reverse();
+
+function chooseType(only, exclude = new Set()) {
   if (only) return only;
   const recent = kv.get('autoPost:recent') || [];
-  const pool = TYPES.filter((t) => !recent.includes(t));
-  let r = Math.random() * pool.reduce((s, t) => s + WEIGHTS[t], 0);
-  return pool.find((t) => (r -= WEIGHTS[t]) <= 0) || pool[0];
+  const on = TYPES.filter((t) => enabledType(t) && !exclude.has(t));
+  if (!on.length) return null;
+  const pool = on.filter((t) => !recent.includes(t)).length ? on.filter((t) => !recent.includes(t)) : on.length ? on : TYPES;
+  const w = (t) => WEIGHTS[t] * learnedMult(t);
+  let r = Math.random() * pool.reduce((s, t) => s + w(t), 0);
+  return pool.find((t) => (r -= w(t)) <= 0) || pool[0];
 }
 
 /** Раз в 10 минут. force — без проверок времени/лимитов; type — конкретный вид */
@@ -191,6 +257,7 @@ export async function autoPostTick(bot, ctx, { force = false, type = null, now =
   if ((!c.enabled && !force) || !bot?.isReady?.()) return null;
   const ch = typeof ctx?.mainChannelId === 'function' ? ctx.mainChannelId() : ctx?.mainChannelId;
   if (!ch) return null;
+  await learnTick(bot, now).catch((e) => warn(`Автопост: оценка постов — ${e.message}`));
   const L = local(now);
   if (!force) {
     if (L.h < c.activeFrom || L.h >= c.activeTo) return null;
@@ -206,13 +273,15 @@ export async function autoPostTick(bot, ctx, { force = false, type = null, now =
     if (!db.prepare('SELECT 1 FROM messages WHERE channel_id = ? AND is_bot = 0 AND created_at > ? LIMIT 1').get(ch, now - 864e5)) return null;
     if (Math.random() > c.chance * (getMood().label === 'sleepy' ? 0.5 : 1)) return null; // сонный — постит вдвое реже
   }
+  topicCtx = chatTopic(ch, now); lastTopic = null;
   let t = chooseType(type), post = null;
   const tried = new Set();
   for (let k = 0; k < 3 && !post; k++) {
     tried.add(t);
     post = await MAKERS[t](ch).catch((e) => { warn(`Автопост (${t}): ${e.message}`); return null; });
-    if (!post) { if (type) break; t = ['fact', 'question', 'tip'].find((x) => !tried.has(x)) || 'tip'; } // не вышло — что-то надёжное
+    if (!post) { if (type) break; t = chooseType(null, tried); if (!t) break; } // не вышло — другой вид, тоже с учётом обучения // не вышло — что-то надёжное
   }
+  topicCtx = null;
   if (!post) return null;
   if (banCheck(post.content)) { warn('Автопост: в тексте бан-ворд — не публикую'); return null; }
   const sent = await bot.send(ch, { content: post.content, files: post.files || [], allowedMentions: { parse: [] } });
@@ -224,6 +293,7 @@ export async function autoPostTick(bot, ctx, { force = false, type = null, now =
   kv.set('autoPost:at', now);
   kv.set(`autoPost:n:${L.key}`, (kv.get(`autoPost:n:${L.key}`) || 0) + 1);
   kv.set('autoPost:recent', [...(kv.get('autoPost:recent') || []), t].slice(-4));
-  info(`📣 Автопост (${t}): ${post.content.replace(/\n/g, ' ').slice(0, 80)}`);
-  return { type: t, ...post };
+  kv.set('autoPost:log', [...(kv.get('autoPost:log') || []), { id: sent?.id, ch, type: t, at: now, topic: lastTopic || null }].slice(-60));
+  info(`📣 Автопост (${t}${lastTopic ? `, тема «${lastTopic}»` : ''}): ${post.content.replace(/\n/g, ' ').slice(0, 80)}`);
+  return { type: t, topic: lastTopic, ...post };
 }

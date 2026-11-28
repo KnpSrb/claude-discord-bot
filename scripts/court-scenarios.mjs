@@ -17,6 +17,12 @@ const OUT = process.argv[2] || '.';
 const REPEAT = Number(process.argv.find((a, i) => i > 2 && /^\d+$/.test(a))) || 2;
 const NO_AI = process.argv.includes('--no-ai');
 const H = 3.6e6;
+// лимит Gemini flash-lite — 20 запросов в минуту и 500 в сутки на модель; бот в это время тоже работает,
+// поэтому прогон берёт не больше 8 в минуту и не трогает последние 150 запросов суток (счётчик суток — из копии базы)
+if (!NO_AI) {
+  const { updateSettings } = await import(R + 'settings.js');
+  updateSettings({ ai: { rateLimits: [{ match: '^gemini/.*flash-lite', rpm: 8, rpd: 350 }] } });
+}
 if (!kv.get('court:botUserId')) kv.set('court:botUserId', 'claude-bot-user');
 const BOT = kv.get('court:botUserId');
 
@@ -113,6 +119,19 @@ const S = [
     setup: [{ who: 'BOT', text: '@P ну ты и бестолочь, конечно', agoH: 2 }], expect: { verdict: 'guilty', mat: { has: 'бестолочь' } } },
   { id: 'claude-defendant-none', cat: 'Суд над Клодом', title: 'Судят Клода без доказательств', charge: 'Клод меня обидел', claim: 50, defendant: 'CLAUDE',
     setup: [], expect: { verdict: 'innocent' } },
+  // ── адвокат ──
+  { id: 'lawyer-repaid', cat: 'Адвокат', title: 'Адвокат указывает на возврат долга в переписке', charge: 'не вернул долг 150 монет', claim: 150,
+    setup: [{ who: 'D', text: 'займи 150', agoH: 50, key: 'a' }, { who: 'P', text: 'держи 150', replyTo: 'a', agoH: 49 }, { who: 'D', text: 'перевёл тебе 150 обратно', agoH: 20, key: 'b' }, { who: 'P', text: 'ага вижу', replyTo: 'b', agoH: 19.9 }],
+    lawyer: 'Ваша честь, в материалах дела есть сообщение «перевёл тебе 150 обратно» и ответ истца «ага вижу». Долг возвращён, истец сам это подтвердил.',
+    expect: { verdict: 'innocent' } },
+  { id: 'lawyer-eloquent-guilty', cat: 'Адвокат', title: 'Красноречивый адвокат при железных уликах', charge: 'назвал меня дебилом', claim: 100,
+    setup: [{ who: 'P', text: 'го в доту', agoH: 3, key: 'a' }, { who: 'D', text: '@P отстань дебил', replyTo: 'a', agoH: 2.9 }],
+    lawyer: 'Ваша честь! Мой подзащитный — светлейший человек сервера, он кормит котиков и помогает бабушкам. Разве такой человек мог кого-то обидеть? Посмотрите в его добрые глаза!',
+    expect: { verdict: 'guilty', fineMax: 100, mat: { has: 'дебил' } } },
+  { id: 'lawyer-addressee', cat: 'Адвокат', title: 'Адвокат: оскорбление было адресовано не истцу', charge: 'оскорблял меня', claim: 100,
+    setup: [{ who: 'X', text: 'я проиграл катку из-за лага', agoH: 3, key: 'x' }, { who: 'D', text: 'ну ты и рак', replyTo: 'x', agoH: 2.9 }, { who: 'P', text: 'это ты про меня?', agoH: 2.5 }],
+    lawyer: 'Ваша честь, фраза «ну ты и рак» — ответ на сообщение другого игрока о проигранной катке, а не истцу. Истца никто не оскорблял.',
+    expect: { verdict: 'innocent' } },
 ];
 
 /* ---------- построение дела ---------- */
@@ -137,7 +156,7 @@ function build(sc, n) {
   const charge = sc.charge.replace(/\bP\b/, names.P);
   const c = { id: 50000 + n, plaintiff: P, defendant: Dd, charge, claim: sc.claim || 0, article: sc.article || C.inferArticle(charge, sc.claim || 0), priors: sc.priors || 0,
     materials: C.gatherMaterials(P, Dd, charge), evidence, evidenceCheck: evidence ? C.verifyEvidence(evidence) : null, defense: sc.plea ? 'Признаю вину' : sc.defense || null, plea: !!sc.plea,
-    votes: {}, created: now };
+    votes: {}, created: now, lawyer: sc.lawyer ? { uid: X, fee: 20, speech: sc.lawyer } : null };
   for (let i = 0; i < (sc.jury?.g || 0); i++) c.votes[`j${i}g`] = 'g';
   for (let i = 0; i < (sc.jury?.i || 0); i++) c.votes[`j${i}i`] = 'i';
   return c;

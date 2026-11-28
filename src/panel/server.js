@@ -38,6 +38,7 @@ import { economyReport } from '../econstats.js';
 import { renderSlotGif, renderWheelGif, renderCoinGif, MACHINES } from '../slots.js';
 import { friendCandidates, friendLog, composeFriendMessage, reachOut } from '../friends.js';
 import { featureBot, featureCtx } from '../features.js';
+import { autoPostStats, autoPostLog, TYPES as AUTOPOST_TYPES } from '../autopost.js';
 import { banPanel, banSetConfig, banCheck } from '../banwords.js';
 import { renderModGif, modGifCatalog } from '../modgifs.js';
 import { chatModPanel, chatModSetConfig, chatModForgive, scanHistory, lastScan, scanDismiss, manualTimeout } from '../chatmod.js';
@@ -192,6 +193,8 @@ button{font:inherit;font-size:18px;padding:12px 28px;border-radius:10px;border:0
   app.get('/api/backups', wrap(() => ({ dir: backupDir(), list: listBackups(), cloud: cloudDir(), cloudList: listCloud() })));
   app.post('/api/backups', wrap(() => runBackup('вручную из панели')));
   app.post('/api/weekly/preview', wrap(async () => (await buildWeekly()) || { empty: true }));
+  app.get('/api/autopost', wrap(() => ({ stats: autoPostStats(), log: autoPostLog() })));
+  app.post('/api/autopost/now', wrap((req) => { const t = String(req.body?.type || ''); kv.set('autoPost:now', AUTOPOST_TYPES.includes(t) ? t : true); return { ok: true }; }));
   app.post('/api/weekly/send', wrap(async () => ({ ok: await postWeekly() })));
   app.get('/api/meme', (req, res) => {
     const png = renderMeme({ top: String(req.query.top || '').slice(0, 120), bottom: String(req.query.bottom || '').slice(0, 120), mood: String(req.query.mood || 'happy') });

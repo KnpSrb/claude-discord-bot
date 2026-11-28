@@ -145,7 +145,7 @@ async function maybeProactive() {
     const res = await chat([
       { role: 'system', content: sys },
       { role: 'user', content: `Последние сообщения канала (для контекста):\n${recent.map((m) => `${m.author_name}: ${clip(m.content || '', 150)}`).join('\n')}\n\nТвоё сообщение:` },
-    ], { maxTokens: 300, temperature: 1 });
+    ], { maxTokens: 300, temperature: 1, background: true });
     const { text, tags } = parseTags(res.text);
     const clean = text.trim().replace(/^["«]|["»]$/g, '');
     if (!clean) return;
