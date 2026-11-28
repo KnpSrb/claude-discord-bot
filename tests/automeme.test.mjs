@@ -21,7 +21,7 @@ const at = (h) => { const L = local(); return Date.now() + ((h - L.h) * 60 - L.m
 const realRandom = Math.random; Math.random = () => 0.01; // шанс «выпал»
 ok(await A.autoMemeTick(bot, { now: at(3) }) === null && !sent.length, 'ночью мемов нет');
 const m = await A.autoMemeTick(bot, { now: at(15) });
-ok(m && sent.length === 1 && sent[0].ch === 'meme-ch' && sent[0].files?.[0]?.name === 'claude-meme.png', `днём — мем в самый живой канал: «${m?.top} / ${m?.bottom}»`);
+ok(m && sent.length === 1 && sent[0].ch === 'meme-ch' && /^claude-meme(-\w+)?\.(png|gif)$/.test(sent[0].files?.[0]?.name || ''), `днём — мем в самый живой канал: «${m?.top} / ${m?.bottom}»`);
 ok(await A.autoMemeTick(bot, { now: at(15) + 30 * 60e3 }) === null, 'через полчаса — рано (перерыв 2 часа)');
 kv.set(`autoMeme:n:${local(at(15)).key}`, 4);
 ok(await A.autoMemeTick(bot, { now: at(20) }) === null, 'больше 4 в день — нет');

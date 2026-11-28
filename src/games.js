@@ -12,6 +12,7 @@ import { moodPrompt, getMood } from './mood.js';
 import { relationLabel } from './memory.js';
 import { spriteGifPath, SPRITE_NAMES, SPRITE_INFO } from './sprites.js';
 import { renderMeme } from './meme.js';
+import { MEME_TEMPLATES, renderMemeGif, chatMemeGif } from './memegifs.js';
 import { shipScore, topWords } from './social.js';
 import {
   getLevel, xpFor, leaderboard, userAchievements, tierForLevel, TIERS, badgePath, bump, checkAchievements,
@@ -41,7 +42,9 @@ export const gameCommands = [
   new SlashCommandBuilder().setName('meme').setDescription('Клод рисует мем с собой')
     .addStringOption((o) => o.setName('текст').setDescription('«верх | низ»; пусто — Клод придумает сам по чату').setRequired(false))
     .addStringOption((o) => o.setName('эмоция').setDescription('Какой Клод на картинке').setRequired(false)
-      .addChoices(...SPRITE_NAMES.map((n) => ({ name: SPRITE_INFO[n], value: n })))),
+      .addChoices(...SPRITE_NAMES.map((n) => ({ name: SPRITE_INFO[n], value: n }))))
+    .addStringOption((o) => o.setName('шаблон').setDescription('Мем-гифка по известному формату (пусто — Клод выберет сам)').setRequired(false)
+      .addChoices(...MEME_TEMPLATES.map((t) => ({ name: t.name, value: t.id })), { name: '🖼️ Картинка, как раньше', value: 'png' })),
   new SlashCommandBuilder().setName('poll').setDescription('Опрос с кнопками')
     .addStringOption((o) => o.setName('вопрос').setDescription('О чём спрашиваем').setRequired(true))
     .addStringOption((o) => o.setName('варианты').setDescription('Через ; (2–5 вариантов), например: майн; кс; спать').setRequired(true))
@@ -296,6 +299,12 @@ async function meme(it) {
   await it.deferReply();
   let text = it.options.getString('текст');
   let mood = it.options.getString('эмоция');
+  const tpl = it.options.getString('шаблон');
+  // мем-гифка: выбран шаблон или (без текста и шаблона) — в 60% случаев
+  if (tpl && tpl !== 'png' || (!tpl && !text && !mood && Math.random() < 0.6)) {
+    const g = text && tpl ? { id: tpl, texts: text.split('|').map((x) => x.trim()) } : await chatMemeGif(it.channelId, { template: tpl && tpl !== 'png' ? tpl : null });
+    return it.editReply({ files: [new AttachmentBuilder(renderMemeGif(g.id, g.texts), { name: `claude-meme-${g.id}.gif` })] });
+  }
   if (!text) {
     const j = await chatMemeText(it.channelId);
     text = `${j.top}|${j.bottom}`;

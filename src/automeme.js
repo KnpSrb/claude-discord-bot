@@ -8,6 +8,7 @@ import { db, kv } from './db.js';
 import { getSettings } from './settings.js';
 import { local } from './time.js';
 import { chatMemeText } from './games.js';
+import { renderMemeGif, chatMemeGif } from './memegifs.js';
 import { renderMeme } from './meme.js';
 import { getMood } from './mood.js';
 import { banCheck } from './banwords.js';
@@ -31,11 +32,19 @@ export async function autoMemeTick(bot, { force = false, now = Date.now() } = {}
   const busiest = db.prepare(`SELECT channel_id, COUNT(*) AS n FROM messages WHERE is_bot = 0 AND created_at > ? AND channel_id != 'panel-test'
     AND guild_id IS NOT NULL GROUP BY channel_id ORDER BY n DESC LIMIT 1`).get(now - 2 * 3.6e6);
   if (!busiest || busiest.n < (force ? 1 : c.minMsgs)) return null;
-  const m = await chatMemeText(busiest.channel_id);
-  if (!m.top && !m.bottom) return null;
-  if (banCheck(`${m.top} ${m.bottom}`)) { warn('Автомем: в тексте бан-ворд — не публикую'); return null; }
-  const png = renderMeme({ top: m.top, bottom: m.bottom, mood: m.mood || getMood().label });
-  await bot.send(busiest.channel_id, { content: LINES[Math.floor(Math.random() * LINES.length)], files: [new AttachmentBuilder(png, { name: 'claude-meme.png' })], allowedMentions: { parse: [] } });
+  let m, file;
+  if (Math.random() < (c.gifShare ?? 0.6)) { // мем-гифка по известному формату
+    const g = await chatMemeGif(busiest.channel_id);
+    m = { top: g.texts.join(' / '), bottom: g.id, gif: g.id };
+    if (banCheck(g.texts.join(' '))) { warn('Автомем: в тексте бан-ворд — не публикую'); return null; }
+    file = new AttachmentBuilder(renderMemeGif(g.id, g.texts), { name: `claude-meme-${g.id}.gif` });
+  } else {
+    m = await chatMemeText(busiest.channel_id);
+    if (!m.top && !m.bottom) return null;
+    if (banCheck(`${m.top} ${m.bottom}`)) { warn('Автомем: в тексте бан-ворд — не публикую'); return null; }
+    file = new AttachmentBuilder(renderMeme({ top: m.top, bottom: m.bottom, mood: m.mood || getMood().label }), { name: 'claude-meme.png' });
+  }
+  await bot.send(busiest.channel_id, { content: LINES[Math.floor(Math.random() * LINES.length)], files: [file], allowedMentions: { parse: [] } });
   kv.set('autoMeme:at', now);
   kv.set(`autoMeme:n:${L.key}`, (kv.get(`autoMeme:n:${L.key}`) || 0) + 1);
   info(`🖼️ Автомем: «${m.top} / ${m.bottom}»`);
