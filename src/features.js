@@ -178,6 +178,9 @@ export function startFeatures() {
     if (!bot?.isReady()) return;
     await remindersTick(bot.send).catch((e) => warn(`Напоминания: ${e.message}`));
     if (ctx) await courtTick(bot, ctx).catch((e) => warn(`Суд: ${e.message}`));
+    // ручной запуск автопоста: kv autoPost:now = true или название вида (fact, riddle, memory…)
+    const apNow = kv.get('autoPost:now');
+    if (apNow && ctx) { kv.set('autoPost:now', null); await autoPostTick(bot, ctx, { force: true, type: typeof apNow === 'string' ? apNow : null }).catch((e) => warn(`Автопост: ${e.message}`)); }
   }, 20 * 1000).unref();
   setInterval(async () => {
     try { maintenanceTick(); } catch (e) { warn(`Обслуживание: ${e.message}`); }
