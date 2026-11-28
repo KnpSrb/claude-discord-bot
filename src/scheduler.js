@@ -118,7 +118,7 @@ async function maybeProactive() {
   if (Date.now() - (kv.get('proactiveAt') || 0) < p.cooldownHours * 3.6e6) return;
   const mood = getMood();
   if (mood.label === 'sleepy' || mood.label === 'angry') return;
-  if (Math.random() > 0.35 + mood.sociability * 0.5) return; // немного случайности
+  if (Math.random() > 0.6 + mood.sociability * 0.4) return; // немного случайности
 
   kv.set('proactiveAt', Date.now());
   // кому написать: активные за 2 недели, с фактами; вес = симпатия + активность

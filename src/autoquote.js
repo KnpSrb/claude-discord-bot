@@ -32,7 +32,7 @@ export async function autoQuoteTick(bot, { force = false } = {}) {
   const since = Date.now() - 3 * 3.6e6;
   const busiest = db.prepare(`SELECT channel_id, COUNT(*) AS n FROM messages WHERE is_bot = 0 AND created_at > ? AND channel_id != 'panel-test'
     AND guild_id IS NOT NULL GROUP BY channel_id ORDER BY n DESC LIMIT 1`).get(since);
-  if (!busiest || busiest.n < (force ? 3 : 15)) return null;
+  if (!busiest || busiest.n < (force ? 3 : c.minMsgs || 10)) return null;
   const used = new Set(kv.get('autoQuoteUsed') || []);
   const cands = db.prepare(`SELECT id, author_id, author_name, content, created_at FROM messages WHERE channel_id = ? AND is_bot = 0 AND created_at > ?
     AND length(content) BETWEEN 15 AND 200 AND content NOT LIKE '%http%' AND content NOT LIKE '%[вложение:%' AND content NOT LIKE '%<@%'

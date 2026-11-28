@@ -123,8 +123,8 @@ export const DEFAULTS = {
   proactive: {
     enabled: true,
     channelId: '',          // пусто = самый активный канал
-    idleMinutes: 75,        // сколько тишины до того, как Клод заговорит сам
-    cooldownHours: 3,
+    idleMinutes: 35,        // сколько тишины до того, как Клод заговорит сам
+    cooldownHours: 1.5,
     activeFrom: 11, activeTo: 23,  // часы, когда можно писать первым
   },
   summary: {
@@ -168,9 +168,10 @@ export const DEFAULTS = {
   secrets: { enabled: true },
   sentinel: { flood: true, scam: true, care: true, newcomers: true, channelMemory: true, adminReport: true, offsiteBackup: true },
   guardian: { alerts: true, limits: true, perUser: 8, total: 40 },
-  autoPoll: { enabled: true, maxPerDay: 3, minGapHours: 4, chance: 0.25, minutes: 30, activeFrom: 12, activeTo: 22 },
-  autoQuote: { enabled: true, maxPerDay: 2, minGapHours: 5, chance: 0.25 },
-  autoMeme: { enabled: true, maxPerDay: 4, minGapHours: 2, chance: 0.35, minMsgs: 10, activeFrom: 11, activeTo: 23 }, // Клод сам делает мем по чату
+  autoPoll: { enabled: true, maxPerDay: 4, minGapHours: 3, chance: 0.35, minutes: 30, activeFrom: 12, activeTo: 22 },
+  autoQuote: { enabled: true, maxPerDay: 3, minGapHours: 3, chance: 0.35, minMsgs: 10 },
+  autoMeme: { enabled: true, maxPerDay: 8, minGapHours: 1, chance: 0.5, minMsgs: 6, activeFrom: 11, activeTo: 23 },
+  autoPost: { enabled: true, maxPerDay: 8, minGapMin: 50, chance: 0.5, activeFrom: 10, activeTo: 23 }, // Клод сам постит факты, вопросы, загадки, воспоминания, арт… // Клод сам делает мем по чату
   starboard: { enabled: true, emoji: '⭐', threshold: 3, channelId: '' },
   weekly: { enabled: true, weekday: 5, hour: 18, channelId: '' },
   econReport: { enabled: true, weekday: 1, hour: 10 }, // сводка экономики владельцу в ЛС: 1 — понедельник

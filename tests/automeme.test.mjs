@@ -22,9 +22,9 @@ const realRandom = Math.random; Math.random = () => 0.01; // шанс «выпа
 ok(await A.autoMemeTick(bot, { now: at(3) }) === null && !sent.length, 'ночью мемов нет');
 const m = await A.autoMemeTick(bot, { now: at(15) });
 ok(m && sent.length === 1 && sent[0].ch === 'meme-ch' && /^claude-meme(-\w+)?\.(png|gif)$/.test(sent[0].files?.[0]?.name || ''), `днём — мем в самый живой канал: «${m?.top} / ${m?.bottom}»`);
-ok(await A.autoMemeTick(bot, { now: at(15) + 30 * 60e3 }) === null, 'через полчаса — рано (перерыв 2 часа)');
-kv.set(`autoMeme:n:${local(at(15)).key}`, 4);
-ok(await A.autoMemeTick(bot, { now: at(20) }) === null, 'больше 4 в день — нет');
+ok(await A.autoMemeTick(bot, { now: at(15) + 30 * 60e3 }) === null, 'через полчаса — рано (перерыв между мемами)');
+kv.set(`autoMeme:n:${local(at(15)).key}`, 99);
+ok(await A.autoMemeTick(bot, { now: at(20) }) === null, 'дневной лимит исчерпан — нет');
 Math.random = realRandom;
 console.log(bad ? `ИТОГ: ${bad} ОШИБОК` : 'ИТОГ: OK');
 process.exit(bad ? 1 : 0);
