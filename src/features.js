@@ -20,6 +20,7 @@ import { friendTick, romanceOptOut } from './friends.js';
 import { secretCommands, onSecretCommand, onSecretComponent, secretsOnMessage, secretsTick } from './secrets.js';
 import { games3Commands, onGames3Command, onGames3Component, crashRecover } from './games3.js';
 import { onBjTableCommand, onBjTableComponent, tableRecover, bjTourTick } from './bjtable.js';
+import { initModlog, onModlogComponent } from './modlog.js';
 import { fishingCommands, onFishingCommand, onFishingComponent } from './fishing.js';
 import { bankCommands, onBankCommand, onBankComponent, bankTick } from './bank.js';
 import { exchangeCommands, onExchangeCommand, onExchangeComponent, exchangeTick } from './exchange.js';
@@ -87,6 +88,7 @@ export async function onFeatureCommand(it) {
 /** Кнопки и модальные окна */
 export async function onFeatureComponent(it) {
   if (await onHelpComponent(it)) return true;
+  if (await onModlogComponent(it)) return true;
   if (await onBjTableComponent(it)) return true;
   if (it.isButton?.() && await onPrivacyButton(it)) return true;
   if (await onArcanaComponent(it)) return true;
@@ -152,6 +154,7 @@ export function attachFeatures(api, context) {
   try { initArcana(api, context); } catch (e) { warn(`Тайны: ${e.message}`); }
   try { recoverPoker(api); } catch (e) { warn(`Покер: ${e.message}`); }
   try { initArchive(api, context); } catch (e) { warn(`Архив: ${e.message}`); }
+  initModlog(api, context).catch((e) => warn(`Журнал модерации: ${e.message}`));
 }
 
 export function startFeatures() {

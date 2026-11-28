@@ -19,6 +19,7 @@ import { joinVoiceChannel, getVoiceConnection, EndBehaviorType, VoiceConnectionS
 import prism from 'prism-media';
 import { EmbedBuilder, MessageFlags, PermissionFlagsBits, SlashCommandBuilder, ChannelType } from 'discord.js';
 import { modGif } from './modgifs.js';
+import { modlog } from './modlog.js';
 import { db, kv, getUser } from './db.js';
 import { getSettings, updateSettings, keyFor } from './settings.js';
 import { chat } from './ai.js';
@@ -166,6 +167,7 @@ export async function punish(member, hit, text) {
   }
   db.prepare('INSERT INTO vmod_log (user_id, ts, text, target, action) VALUES (?,?,?,?,?)').run(uid, Date.now(), String(text).slice(0, 300), null, action);
   info(`🎙️ Войс-модерация: ${member.displayName} — «${hit.quote}» → ${action} (${n}-е за сутки)`);
+  modlog({ kind: /кик|тайм-аут|отстран/.test(action) ? 'timeout' : 'warn', uid, name: member.displayName, title: `Оскорбление в войсе (${n}-е за сутки)`, where: `войс «${member.voice?.channel?.name || '?'}»`, quote: hit.quote, text, action });
   return { n, action };
 }
 
@@ -259,6 +261,7 @@ async function illegalVoice(member, text) {
   }
   db.prepare('INSERT INTO vmod_log (user_id, ts, text, target, action) VALUES (?,?,?,?,?)').run(uid, Date.now(), String(text).slice(0, 300), null, out.action);
   info(`🚫 Войс: ${member.displayName} — ${hit.name} → ${out.action}`);
+  modlog({ kind: 'illegal', uid, name: member.displayName, title: `Незаконное в войсе: ${hit.name}`, where: `войс «${member.voice?.channel?.name || '?'}»`, quote: hit.quote, text, action: out.action });
   return out;
 }
 

@@ -75,9 +75,9 @@ kv.set('treasury', 1000); kv.del('bjtour');
 const sent = [], tedits = [];
 const bot = { send: async (ch, p) => { sent.push(p); return { id: 'tour' + sent.length }; },
   client: () => ({ channels: { fetch: async () => ({ messages: { fetch: async () => ({ edit: async (p) => tedits.push(p) }) } }) } }) };
-await T.bjTourTick(bot, 'main', ns - 40 * 60e3);
+await T.bjTourTick(bot, () => 'main', ns - 40 * 60e3);
 ok(!T.__t.tour(), 'за 40 минут — ещё тихо');
-await T.bjTourTick(bot, 'main', ns - 30 * 60e3);
+await T.bjTourTick(bot, () => 'main', ns - 30 * 60e3);
 ok(T.__t.tour()?.phase === 'signup' && /Турнир по блэкджеку/.test(sent[0]?.content || ''), 'за 30 минут — анонс в основном канале');
 await btn('bt1', 'bjtour:join'); await btn('bt2', 'bjtour:join');
 ok(Object.keys(T.__t.tour().players).length === 2, 'двое записались');
@@ -85,7 +85,7 @@ const early = await btn('bt1', 'bjtour:play');
 ok(/ещё не начался/.test(early.out[0]?.content || ''), 'до старта играть нельзя');
 // старт: подменяем время через startAt
 const tt = T.__t.tour(); tt.startAt = Date.now() - 1000; tt.endAt = Date.now() + 30 * 60e3; T.__t.saveTour(tt);
-await T.bjTourTick(bot, 'main');
+await T.bjTourTick(bot, () => 'main');
 ok(T.__t.tour().phase === 'live' && /начался/.test(sent.at(-1)?.content || '') && sent.at(-1).allowedMentions.users.length === 2, 'старт: зовёт записавшихся');
 // оба играют 10 раздач: bt1 всегда «Хватит», bt2 добирает до 17
 const firsts = { bt1: [], bt2: [] };
@@ -105,7 +105,7 @@ ok(same === firsts.bt1.filter((x, i) => x !== 'bj' && firsts.bt2[i] !== 'bj').le
 ok(wallet('bt1').coins === wallet('bt1').coins && kv.get('treasury') === 1000, 'фишки — не монеты: кошельки и казна не тронуты во время игры');
 const w1 = wallet('bt1').coins, w2 = wallet('bt2').coins;
 const tt2 = T.__t.tour(); tt2.endAt = Date.now() - 1; T.__t.saveTour(tt2);
-await T.bjTourTick(bot, 'main');
+await T.bjTourTick(bot, () => 'main');
 const fin = T.__t.tour();
 const winner = T.__t.standings(fin)[0].uid, second = T.__t.standings(fin)[1].uid;
 ok(fin.phase === 'done' && /завершён/.test(sent.at(-1)?.content || ''), 'конец: итоги в чат');
@@ -114,16 +114,16 @@ ok(kv.get(`stat:bjchamp:${winner}`) === 1, 'победителю засчита�
 const { checkBadges } = await import(R + 'badges.js');
 ok(checkBadges(winner).some((b) => b.id === 'bjchamp'), 'бейдж «Чемпион стола» выдаётся');
 // второй раз в тот же день не анонсирует
-const n = sent.length; await T.bjTourTick(bot, 'main', ns + 10 * 60e3);
+const n = sent.length; await T.bjTourTick(bot, () => 'main', ns + 10 * 60e3);
 ok(sent.length === n, 'повторного анонса в тот же день нет');
 // турнир из одного человека не состоится
 kv.del('bjtour'); kv.set('bjtour:now', true);
-await T.bjTourTick(bot, 'main');
+await T.bjTourTick(bot, () => 'main');
 const solo = T.__t.tour(); solo.startAt = Date.now() - 1; T.__t.saveTour(solo);
-await T.bjTourTick(bot, 'main');
+await T.bjTourTick(bot, () => 'main');
 await btn('bt3', 'bjtour:play'); await btn('bt3', 'bjtour:bet:all');
 const s2 = T.__t.tour(); s2.endAt = Date.now() - 1; T.__t.saveTour(s2);
-const tr = purse(); await T.bjTourTick(bot, 'main');
+const tr = purse(); await T.bjTourTick(bot, () => 'main');
 ok(/не состоялся/.test(T.__t.tour().note) && purse() === tr, 'один игрок — турнир не состоялся, призов нет');
 kv.del('bjtour');
 console.log(bad ? `ИТОГ: ${bad} ОШИБОК` : 'ИТОГ: OK');

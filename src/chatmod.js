@@ -16,6 +16,7 @@ import { getSettings, updateSettings } from './settings.js';
 import { chat } from './ai.js';
 import { parseJson } from './memory.js';
 import { info, warn } from './logger.js';
+import { modlog } from './modlog.js';
 import { classify, norm } from './insult.js';
 import { banCheck } from './banwords.js';
 
@@ -118,6 +119,7 @@ async function handleIllegal(msg, data, hit) {
   }
   log(uid, name, data.content, hit.quote, 0, `незаконное (${hit.name}): ${action}`, note);
   info(`🚫 Незаконное: ${name} — ${hit.name} «${hit.quote}» → ${action} (${note})`);
+  modlog({ kind: 'illegal', uid, name, title: `Незаконное в чате: ${hit.name}`, where: msg.channel?.name ? `#${msg.channel.name}` : 'чат', quote: hit.quote, text: data.content, action: `${action} · ${note}` });
   return { action, illegal: hit.cat };
 }
 
@@ -169,7 +171,10 @@ export async function chatModOnMessage(msg, data) {
   }
   save(uid, st);
   log(uid, name, data.content, v.quote, st.v, action, note);
-  if (action !== 'учтено') info(`🛡️ Травля Клода: ${name} — «${v.quote}» → ${action}${note ? ` (${note})` : ''}`);
+  if (action !== 'учтено') {
+    info(`🛡️ Травля Клода: ${name} — «${v.quote}» → ${action}${note ? ` (${note})` : ''}`);
+    modlog({ kind: action.startsWith('тайм-аут ') ? 'timeout' : 'warn', uid, name, title: 'Травля Клода в чате', where: msg.channel?.name ? `#${msg.channel.name}` : 'чат', quote: v.quote, action: note ? `${action} · ${note}` : action });
+  }
   return { action, points: st.v, quote: v.quote };
 }
 

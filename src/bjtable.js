@@ -298,8 +298,10 @@ function resolveHand(t, uid) {
 }
 
 /** Вызывается раз в минуту: анонс за 30 мин, старт, обновление таблицы, итоги */
-export async function bjTourTick(bot, mainChannelId, now = Date.now()) {
+export async function bjTourTick(bot, mainChannel, now = Date.now()) {
   const c = tourCfg();
+  // features.js передаёт функцию (как всем тикам), тесты могут передать строку
+  const mainChannelId = typeof mainChannel === 'function' ? mainChannel() : mainChannel;
   let t = tour();
   const force = kv.get('bjtour:now');
   if (force) kv.del('bjtour:now');

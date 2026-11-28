@@ -13,6 +13,7 @@ import { db, kv } from './db.js';
 import { getSettings, updateSettings } from './settings.js';
 import { info, warn } from './logger.js';
 import { modGif } from './modgifs.js';
+import { modlog, newReport, reportRow } from './modlog.js';
 
 export const DEFAULT_WORDS = [
   // национальность
@@ -156,6 +157,7 @@ export async function banChat(msg, data, hit = banCheck(textOf(msg)), { edited =
   const note = (deleted ? 'сообщение удалено' : 'не удалил — нет права «Управлять сообщениями»') + (edited ? ' · после правки' : '');
   logChat(data, hit.quote, action, note);
   info(`🚫 Бан-ворд: ${name} — «${hit.quote}» → ${action} (${note})`);
+  modlog({ kind: n === 1 ? 'delete' : 'timeout', uid, name, title: `Бан-ворд в чате (${n}-й раз за сутки)`, where: msg.channel?.name ? `#${msg.channel.name}` : 'чат', quote: hit.quote, action: `${action} · ${note}` });
   return { action, note, quote: hit.quote, deleted };
 }
 
@@ -182,8 +184,11 @@ export async function banVoice(member, text, announce) {
   const kicked = await member.voice?.disconnect(`Клод: бан-ворд в войсе («${word}»)`).then(() => true).catch((e) => { warn(`Бан-ворды: не смог выкинуть (${e.message})`); return false; });
   let action = kicked ? 'выкинут из войса (бан-ворд)' : `не удалось выкинуть (бан-ворд) — ${member.moderatable === false ? 'роль не ниже роли Клода' : 'нет права «Перемещать участников»'}`;
   const kicks = (kv.get(`bw:kicks:${uid}`) || []).filter((t) => Date.now() - t < 7 * 864e5);
-  if (kicked) { kicks.push(Date.now()); kv.set(`bw:kicks:${uid}`, kicks); }
+  const kickTs = Date.now();
+  if (kicked) { kicks.push(kickTs); kv.set(`bw:kicks:${uid}`, kicks); }
+  const where = `войс «${ch}»`;
   const k = kicks.length;
+  let report = null;
   const head = `🚫 **Клод выкинул тебя из войса «${ch}»** за слово «${word}» — оно здесь под запретом${n > 1 ? ` (${n}-й раз за сутки)` : ''}.`;
 
   // 10-й раз за неделю — бан
@@ -192,7 +197,8 @@ export async function banVoice(member, text, announce) {
       action += ` · ${k}-й раз за неделю, но это владелец — не баню`;
       await member.send({ content: `${head}\n\n⛔ Это ${k}-й раз за неделю. Любого другого Клод уже забанил бы.`, files: modGif('banwarn', { k, max: BAN_AT, mood: 'thinking', title: 'ТЫ ВЛАДЕЛЕЦ :)', sub: ['ДРУГОГО УЖЕ ЗАБАНИЛ БЫ', `ЗА СЛОВО: ${word}`] }) }).catch(() => {});
     } else {
-      await member.send({ content: `${head}\n\n⛔ **Это ${k}-й раз за неделю. Клод банит тебя на сервере.** Ты много раз был(а) предупреждён(а).`, files: modGif('ban', { sub: [`${k} РАЗ ЗА НЕДЕЛЮ`, `ПОСЛЕДНЕЕ: ${word}`] }) }).catch(() => {});
+      const rid = newReport({ uid, name: member.displayName, word, text, kickTs, banned: true, guildId: member.guild?.id });
+      await member.send({ components: [reportRow(rid)], content: `${head}\n\n⛔ **Это ${k}-й раз за неделю. Клод банит тебя на сервере.** Ты много раз был(а) предупреждён(а). Если Клод ослышался — нажми «Это ошибка», владелец проверит.`, files: modGif('ban', { sub: [`${k} РАЗ ЗА НЕДЕЛЮ`, `ПОСЛЕДНЕЕ: ${word}`] }) }).catch(() => {});
       const banned = await member.ban({ reason: `Клод: ${k} выкидываний из войса за бан-ворды за неделю (последнее — «${word}»)`, deleteMessageSeconds: 0 })
         .then(() => true).catch((e) => { warn(`Бан-ворды: бан не выдан (${e.message})`); return false; });
       action = banned ? `ЗАБАНЕН (${k}-й раз за неделю, «${word}»)` : `бан не удался — ${member.bannable === false ? 'роль не ниже роли Клода' : 'нет права «Банить участников»'}`;
@@ -201,17 +207,21 @@ export async function banVoice(member, text, announce) {
         await announce?.(`⛔ **${member.displayName}** забанен(а): ${k}-й раз за неделю вылетает из войса за бан-ворды (последний — ${spoiler(word)}).`);
       }
       info(`⛔ Бан-ворды: ${member.displayName} — ${action}`);
+      modlog({ kind: 'ban', uid, name: member.displayName, title: `Бан: ${k}-й вылет за бан-ворды за неделю`, where, quote: word, text, action, report: rid });
       return { verdict: 'hit', quote: word, why: '🚫 бан-ворд', action };
     }
   } else {
     const banWarn = k >= BAN_WARN_AT
       ? `\n\n⛔ **Это уже ${k}-й раз за неделю.** На ${BAN_AT}-й Клод **забанит** тебя на сервере — осталось ${BAN_AT - k}. Серьёзно, хватит.`
       : k >= BAN_WARN_AT - 2 ? `\n\n⚠️ Ты вылетаешь уже ${k}-й раз за неделю. На ${BAN_AT}-й раз — бан на сервере.` : '';
-    await member.send({ content: `${head} Возвращайся, но без него 🙂${banWarn}`, files: k >= BAN_WARN_AT ? modGif('banwarn', { k, max: BAN_AT, sub: [`ЗА СЛОВО: ${word}`, `НА ${BAN_AT}-Й РАЗ - БАН`] }) : modGif('kick', { sub: `ЗА СЛОВО: ${word}` }) }).catch(() => {});
+    const rid = kicked ? newReport({ uid, name: member.displayName, word, text, kickTs, guildId: member.guild?.id }) : null;
+    if (rid) report = rid;
+    await member.send({ components: rid ? [reportRow(rid)] : [], content: `${head} Возвращайся, но без него 🙂${banWarn}${rid ? '\n-# Клод ослышался? Нажми «Это ошибка» — владелец проверит запись.' : ''}`, files: k >= BAN_WARN_AT ? modGif('banwarn', { k, max: BAN_AT, sub: [`ЗА СЛОВО: ${word}`, `НА ${BAN_AT}-Й РАЗ - БАН`] }) : modGif('kick', { sub: `ЗА СЛОВО: ${word}` }) }).catch(() => {});
     if (k >= BAN_WARN_AT && kicked) info(`⛔ Бан-ворды: ${member.displayName} выкинут ${k}-й раз за неделю — предупреждён о бане`);
   }
   if (kicked) await announce?.(`🚫 **${member.displayName}** выкинут(а) из войса за бан-ворд ${spoiler(word)}${k >= BAN_WARN_AT ? ` (${k}-й раз за неделю, на ${BAN_AT}-й — бан)` : ''}.`);
   info(`🚫 Бан-ворд в войсе: ${member.displayName} — «${word}» → ${action}`);
+  modlog({ kind: 'kick', uid, name: member.displayName, title: `Вылет из войса за бан-ворд${kicked ? ` (${k}-й за неделю)` : ''}`, where, quote: word, text, action, report });
   return { verdict: 'hit', quote: word, why: '🚫 бан-ворд', action };
 }
 
