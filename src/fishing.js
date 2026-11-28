@@ -18,7 +18,7 @@ import {
   FISH, RARITY, itemDef, addItem, userItems, getItem, removeItem, moveItem, itemValue, noteCatch, renderCatch, renderCatches, renderCollection, seenBy,
 } from './items.js';
 import { info } from './logger.js';
-import { gearFor, hasBuff, activeBuffs } from './buffs.js';
+import { gearFor, hasBuff, activeBuffs, FOREVER } from './buffs.js';
 import { hooks } from './hooks.js';
 import { onFish } from './hidden.js';
 import { toPurse, purseCfg } from './purse.js';
@@ -83,7 +83,7 @@ async function fish(it) {
       : `🎣 ${me(it)} поймал(а) ${line(x)}!`;
   } else {
     const until = activeBuffs(uid).doublehook;
-    text = `🎣🪝 ${me(it)} закинул(а) двойной крючок и вытащил(а) сразу двух: ${catches.map(line).join(' и ')}!\n-# двойной крючок ещё <t:${Math.floor(until / 1000)}:R>`;
+    text = `🎣🪝 ${me(it)} закинул(а) двойной крючок и вытащил(а) сразу двух: ${catches.map(line).join(' и ')}!\n-# ${until >= FOREVER ? 'двойной крючок навсегда' : `пробный двойной крючок ещё <t:${Math.floor(until / 1000)}:R> · навсегда — в /shop`}`;
   }
   const sellable = catches.filter((x) => !x.f.chest);
   const buttons = new ActionRowBuilder().addComponents(

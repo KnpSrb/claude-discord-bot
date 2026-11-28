@@ -19,8 +19,13 @@ export function activeBuffs(uid) {
   return out;
 }
 export const hasBuff = (uid, key) => !!activeBuffs(uid)[key];
+/** «Навсегда» — срок, до которого бафф не кончится (2100 год) */
+export const FOREVER = 4102444800000;
+export const isForever = (uid, key) => (get(uid)[key] || 0) >= FOREVER;
+export function setForever(uid, key) { const b = get(uid); b[key] = FOREVER; kv.set(`buff:${uid}`, b); return FOREVER; }
 export function addBuff(uid, key, minutes) {
   const b = get(uid);
+  if ((b[key] || 0) >= FOREVER) return b[key]; // уже навсегда
   b[key] = Math.max(b[key] || 0, Date.now()) + minutes * 60e3; // повторное зелье продлевает
   kv.set(`buff:${uid}`, b);
   return b[key];

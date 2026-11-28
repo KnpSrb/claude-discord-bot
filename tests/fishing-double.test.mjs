@@ -3,7 +3,7 @@
 const R = new URL('../src/', import.meta.url).href;
 const F = await import(R + 'features.js');
 const { SHOP } = await import(R + 'economy.js');
-const { addBuff, activeBuffs } = await import(R + 'buffs.js');
+const { addBuff, activeBuffs, setForever, FOREVER, isForever } = await import(R + 'buffs.js');
 const { kv, db } = await import(R + 'db.js');
 let bad = 0; const ok = (c, m) => { console.log((c ? '✓ ' : '✗ ') + m); if (!c) bad++; };
 
@@ -30,6 +30,11 @@ for (let i = 0; i < 5; i++) {
   const got = invN() - n0;
   ok(got >= 2 && got <= 3 && pngW(r) === 600 && r.files.length === 1 && /сразу двух/.test(r.content), `с крючком: ${got} предмета, одно сообщение, картинка ${pngW(r)} px — «${r.content.split('\n')[0].slice(0, 70)}…»`);
 }
+ok(/пробный двойной крючок/.test(r.content), 'пробный крючок — подсказка «навсегда — в /shop»');
+setForever(U, 'doublehook'); addBuff(U, 'doublehook', 60);
+ok(isForever(U, 'doublehook') && activeBuffs(U).doublehook === FOREVER, 'купленный — навсегда, пробный его не сбивает');
+r = await cast(); ok(/двойной крючок навсегда/.test(r.content) && pngW(r) === 600, 'с вечным крючком — две рыбы, «навсегда»');
+ok(SHOP.doublehook.forever === true && /Навсегда/.test(SHOP.doublehook.desc), 'в магазине — навсегда');
 const sells = r.components[0].components.filter((b) => b.data.custom_id?.startsWith('fish:sell:'));
 ok(sells.length >= 1 && sells.length <= 2, `кнопок «Продать»: ${sells.length}`);
 console.log(bad ? `ИТОГ: ${bad} ОШИБОК` : 'ИТОГ: OK');
