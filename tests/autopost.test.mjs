@@ -24,6 +24,7 @@ put('ap-new', 'всем привет, что делаем сегодня', 30 * 
 for (const t of A.TYPES) {
   const r = await A.autoPostTick(bot, ctx, { force: true, type: t });
   if (t === 'art') { ok(r === null, 'рисунок без нейросети не публикуется'); continue; }
+  if (t === 'comic') { ok(r === null, 'комикс — только когда в канале был живой разговор (тут 2 сообщения)'); continue; }
   const s = sent.at(-1);
   ok(r?.type === t && s?.ch === CH && s.content.length > 10, `${t}: «${s?.content.replace(/\n/g, ' ').slice(0, 70)}»`);
 }

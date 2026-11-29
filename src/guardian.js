@@ -164,7 +164,7 @@ export function injectionNote(text) {
 }
 
 /* =================== 5. Лимиты и режим экономии =================== */
-const HEAVY = new Set(['draw', 'roast', 'tldr', 'horoscope', 'wrapped', 'wyr', 'meme', 'ship', 'pairs', 'diary', 'relation', 'vestnik', 'mafia']);
+const HEAVY = new Set(['draw', 'comic', 'roast', 'tldr', 'horoscope', 'wrapped', 'wyr', 'meme', 'ship', 'pairs', 'diary', 'relation', 'vestnik', 'mafia']);
 const userCalls = new Map();
 let globalCalls = [];
 

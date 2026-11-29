@@ -43,6 +43,7 @@ import { seedPurseFromHistory } from './purse.js';
 import { inventoryCommands, onInventoryCommand, onInventoryComponent, chatDrop, gifts } from './inventory.js';
 import { giftCommands } from './claudegift.js';
 import { canvasCommands, onCanvasCommand, onCanvasComponent, canvasTick } from './canvas.js';
+import { comicCommands, onComicCommand } from './comic.js';
 import { courtCommands, onCourtCommand, onCourtComponent, courtTick } from './court.js';
 import { weddingCommands, onWeddingCommand, onWeddingComponent, weddingTick, attachWedding } from './wedding.js';
 import { attachDemands, demandsTick } from './spousedemands.js';
@@ -67,7 +68,7 @@ import { helpCommands, onHelpCommand, onHelpComponent, setHelpHidden } from './h
 export const featureCommands = [
   ...helpCommands, ...economyCommands, ...seasonalCommands, ...wrappedCommands, ...communityCommands, ...games2Commands, ...extrasCommands, ...secretCommands, ...guardianCommands, ...sentinelCommands, ...casinoCommands,
   ...games3Commands, ...fishingCommands, ...bankCommands, ...mafiaCommands, ...pressCommands, ...treasuryCommands, ...inventoryCommands, ...caseCommands, ...arcanaCommands, ...ordersCommands, ...fundCommands, ...pokerCommands, ...sourceCommands,
-  ...giftCommands, ...canvasCommands, ...courtCommands, ...weddingCommands, ...cipherCommands, ...exchangeCommands, ...cardCommands, ...lifeCommands, ...stockCommands, ...auctionCommands, ...electCommands, ...heistCommands, ...voiceModCommands,
+  ...giftCommands, ...canvasCommands, ...comicCommands, ...courtCommands, ...weddingCommands, ...cipherCommands, ...exchangeCommands, ...cardCommands, ...lifeCommands, ...stockCommands, ...auctionCommands, ...electCommands, ...heistCommands, ...voiceModCommands,
 ];
 
 // справка не показывает команды тайников (кроме общей таблицы /secrets)
@@ -83,7 +84,7 @@ export async function onFeatureAutocomplete(it) {
 
 /** Слэш-команды и меню; true — если обработано */
 export async function onFeatureCommand(it) {
-  for (const h of [onHelpCommand, onEconomyCommand, onSeasonalCommand, onWrappedCommand, onCommunityCommand, onGames2Command, onExtrasCommand, onSecretCommand, onGuardianCommand, onSentinelCommand, onCasinoCommand, onBjTableCommand, onGames3Command, onFishingCommand, onBankCommand, onMafiaCommand, onPressCommand, onTreasuryCommand, onInventoryCommand, onCaseCommand, onArcanaCommand, onOrdersCommand, onFundCommand, onPokerCommand, onArchiveCommand, onSourceCommand, gifts.onGiftCommand, onCanvasCommand, onCourtCommand, onWeddingCommand, onCipherCommand, onExchangeCommand, onCardCommand, onLifeCommand, onStockCommand, onAuctionCommand, onElectCommand, onHeistCommand, onVoiceModCommand]) {
+  for (const h of [onHelpCommand, onEconomyCommand, onSeasonalCommand, onWrappedCommand, onCommunityCommand, onGames2Command, onExtrasCommand, onSecretCommand, onGuardianCommand, onSentinelCommand, onCasinoCommand, onBjTableCommand, onGames3Command, onFishingCommand, onBankCommand, onMafiaCommand, onPressCommand, onTreasuryCommand, onInventoryCommand, onCaseCommand, onArcanaCommand, onOrdersCommand, onFundCommand, onPokerCommand, onArchiveCommand, onSourceCommand, gifts.onGiftCommand, onCanvasCommand, onComicCommand, onCourtCommand, onWeddingCommand, onCipherCommand, onExchangeCommand, onCardCommand, onLifeCommand, onStockCommand, onAuctionCommand, onElectCommand, onHeistCommand, onVoiceModCommand]) {
     if (await h(it, { addCoins })) return true;
   }
   return false;

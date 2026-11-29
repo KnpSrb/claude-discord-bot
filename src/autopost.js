@@ -15,6 +15,8 @@ import { chat } from './ai.js';
 import { getMood } from './mood.js';
 import { spriteGifPath } from './sprites.js';
 import { drawPixelArt, renderArt } from './art.js';
+import { makeComic } from './comic.js';
+let botRef = null; // для комикса: аватарки через клиент Discord
 import { local } from './time.js';
 import { banCheck } from './banwords.js';
 import { aiBudgetLow } from './guardian.js';
@@ -182,6 +184,13 @@ const MAKERS = {
     const [a, b] = j?.a && j?.b ? [str(j.a, 40), str(j.b, 40)] : fb('choice');
     return { content: `⚖️ **Выбирайте!**\n🅰️ ${a}\n🅱️ ${b}\nГолосуйте реакцией 👇`, react: ['🅰️', '🅱️'] };
   },
+  async comic(ch) {
+    // комикс — только если в канале за 3 часа был живой разговор (не меньше 8 реплик от двух человек)
+    const r = db.prepare('SELECT COUNT(*) AS n, COUNT(DISTINCT author_id) AS p FROM messages WHERE channel_id = ? AND is_bot = 0 AND created_at > ?').get(ch, Date.now() - 3 * 3.6e6);
+    if (!r || r.n < 8 || r.p < 2) return null;
+    const c = await makeComic({ client: botRef?.client?.(), ch, background: true });
+    return c && { content: `📺 **${c.title}** — комикс по мотивам чата`, files: [c.file] };
+  },
   async art() {
     if (noAI()) return null; // рисунок без нейросети не сделать
     const theme = fb('art');
@@ -191,8 +200,8 @@ const MAKERS = {
   },
 };
 export const TYPES = Object.keys(MAKERS);
-export const TYPE_NAMES = { fact: '🧠 Факт', question: '❓ Вопрос дня', riddle: '🧩 Загадка', memory: '📜 Как это было', thought: '💭 Мысль', tip: '💡 Совет', rec: '✨ Клод советует', choice: '⚖️ Выбор', art: '🎨 Пиксель-арт' };
-const WEIGHTS = { fact: 3, question: 3, riddle: 2, memory: 2, thought: 2, tip: 1, rec: 2, choice: 2, art: 1 };
+export const TYPE_NAMES = { comic: '📺 Комикс по чату', fact: '🧠 Факт', question: '❓ Вопрос дня', riddle: '🧩 Загадка', memory: '📜 Как это было', thought: '💭 Мысль', tip: '💡 Совет', rec: '✨ Клод советует', choice: '⚖️ Выбор', art: '🎨 Пиксель-арт' };
+const WEIGHTS = { comic: 3, fact: 3, question: 3, riddle: 2, memory: 2, thought: 2, tip: 1, rec: 2, choice: 2, art: 1 };
 const enabledType = (t) => cfg().types?.[t] !== false;
 
 /* ---------- обучение на реакциях ---------- */
@@ -257,6 +266,7 @@ export async function autoPostTick(bot, ctx, { force = false, type = null, now =
   if ((!c.enabled && !force) || !bot?.isReady?.()) return null;
   const ch = typeof ctx?.mainChannelId === 'function' ? ctx.mainChannelId() : ctx?.mainChannelId;
   if (!ch) return null;
+  botRef = bot;
   await learnTick(bot, now).catch((e) => warn(`Автопост: оценка постов — ${e.message}`));
   const L = local(now);
   if (!force) {
