@@ -43,7 +43,7 @@ import { seedPurseFromHistory } from './purse.js';
 import { inventoryCommands, onInventoryCommand, onInventoryComponent, chatDrop, gifts } from './inventory.js';
 import { giftCommands } from './claudegift.js';
 import { canvasCommands, onCanvasCommand, onCanvasComponent, canvasTick } from './canvas.js';
-import { comicCommands, onComicCommand } from './comic.js';
+import { comicCommands, onComicCommand, makeComic } from './comic.js';
 import { courtCommands, onCourtCommand, onCourtComponent, courtTick } from './court.js';
 import { weddingCommands, onWeddingCommand, onWeddingComponent, weddingTick, attachWedding } from './wedding.js';
 import { attachDemands, demandsTick } from './spousedemands.js';
@@ -187,6 +187,16 @@ export function startFeatures() {
     if (ctx && due.some((t) => t <= Date.now())) {
       kv.set('autoPost:due', due.filter((t) => t > Date.now()));
       await autoPostTick(bot, ctx, { force: true }).catch((e) => warn(`Автопост по расписанию: ${e.message}`));
+    }
+    // комикс прямо сейчас (kv comic:now): по последним сообщениям основного канала, даже если чат притих
+    if (ctx && kv.get('comic:now')) {
+      kv.set('comic:now', null);
+      try {
+        const ch = typeof ctx.mainChannelId === 'function' ? ctx.mainChannelId() : ctx.mainChannelId;
+        const c = ch && await makeComic({ client: bot.client?.(), ch, channelName: bot.client?.()?.channels?.cache?.get(ch)?.name || '' });
+        if (c) await bot.send(ch, { content: `📺 **${c.title}** · серия #${c.series}`, files: [c.file], allowedMentions: { parse: [] } });
+        else warn('Комикс: в канале меньше трёх сообщений');
+      } catch (e) { warn(`Комикс: ${e.message}`); }
     }
   }, 20 * 1000).unref();
   setInterval(async () => {
