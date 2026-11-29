@@ -53,6 +53,31 @@ ok(decodePNG(r.png).width === 720, 'статичная версия — 720 px �
 ok(C.guessScene('го в майн ночью') === 'game' && C.guessScene('пошли гулять по улице') === 'street' && C.guessScene('просто так') === 'room', 'место действия по словам переписки');
 ok(C.guessEmotion('что?!') === 'surprised' && C.guessEmotion('ахахах лол') === 'happy' && C.guessEmotion('бесит') === 'angry', 'эмоция по тексту реплики');
 ok(s.scene && s.caption && s.panels.every((p) => p.emotion), `сценарий без ИИ: место «${s.scene}», подпись «${s.caption}»`);
+// палитра GIF: не больше 255 цветов (размер палитры записан в заголовке)
+ok((gif[10] & 0x80) && 2 ** ((gif[10] & 7) + 1) <= 256, 'палитра GIF в пределах 256 цветов');
+
+// рисунок: персонажи
+const Art = await import(R + 'comicart.js');
+const l1 = Art.lookOf('1255913040474406923'), l1b = Art.lookOf('1255913040474406923');
+ok(JSON.stringify(l1) === JSON.stringify(l1b), 'внешность одного человека всегда одинаковая');
+const looks = [...Array(60).keys()].map((i) => Art.lookOf('user' + i));
+ok(new Set(looks.map((l) => l.style)).size >= 6 && new Set(looks.map((l) => l.outfit)).size === 4 && new Set(looks.map((l) => l.hair[0])).size >= 6, 'у разных людей разные причёски, одежда и цвет волос');
+const red = { w: 16, h: 16, get: () => '#ff0000' }, blue = { w: 16, h: 16, get: () => '#0040ff' };
+ok(Art.lookOf('x', red).shirt[0] === '#e0524d' && Art.lookOf('x', blue).shirt[0] === '#4a7fd9', 'цвет одежды — в тон аватарке (красная → красная, синяя → синяя)');
+const face = (e) => { const P = Art.buildChar(l1, { emotion: e }); let k = ''; for (let y = 8; y < 18; y++) for (let x = 6; x < 22; x++) k += P.get(x, y) || '.'; return k; };
+const faces = ['neutral', 'happy', 'surprised', 'angry', 'sad', 'love', 'sweat', 'question'].map(face);
+ok(new Set(faces).size === 8, 'у всех 8 эмоций разные лица');
+const P0 = Art.buildChar(l1);
+ok(P0.w === 30 && P0.h === 38 && P0.get(10, 36) === Art.INK && !P0.get(10, 37), 'персонаж 30×38 с контуром, стоит на нижней строке');
+const ls = Art.lookOf('x', null, { style: 'short' });
+ok(Art.buildChar(ls, { pose: 'wave' }).get(23, 9) === ls.skin[0] && Art.buildChar(ls).get(23, 9) !== ls.skin[0], 'поза «машет рукой» поднимает руку');
+const sheet = decodePNG(Art.renderCharSheet(['a', 'b']));
+ok(sheet.width > 600 && sheet.height > 200, `лист персонажей рисуется: ${sheet.width}×${sheet.height}`);
+for (const scene of Art.SCENE_NAMES) {
+  const rr = C.renderComic({ ...s, scene, panels: s.panels.map((p, i) => ({ ...p, emotion: ['happy', 'question', 'sad'][i] })) }, { footer: '#тест' });
+  if (decodePNG(rr.png).width !== 720) ok(false, `место «${scene}» не нарисовалось`);
+}
+ok(true, `все места действия рисуются: ${Art.SCENE_NAMES.join(', ')}`);
 
 // команда /comic и пункт меню
 const replies = [];
