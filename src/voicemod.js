@@ -36,7 +36,7 @@ const announce = (content) => (mainCh ? api?.send?.(mainCh(), { content, allowed
 db.exec(`CREATE TABLE IF NOT EXISTS vmod_log (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, ts INTEGER, text TEXT, target TEXT, action TEXT)`);
 
 // insultMute: false — за оскорбления в войсе только предупреждение в ЛС (без кика/тайм-аута)
-const cfg = () => ({ illegal: true, insultMute: false, listen: true, warnWindowH: 24, timeoutMin: [0, 10, 60], announce: true, exempt: [], aiDaily: 30, geminiDaily: 60, saveTranscripts: true, keepDays: 3, greyPunish: false, ...(getSettings().voice || {}) });
+const cfg = () => ({ moderate: true, illegal: true, insultMute: false, listen: true, warnWindowH: 24, timeoutMin: [0, 10, 60], announce: true, exempt: [], aiDaily: 30, geminiDaily: 60, saveTranscripts: true, keepDays: 3, greyPunish: false, ...(getSettings().voice || {}) });
 const nameOf = (id) => getUser(id)?.display_name || 'кто-то';
 const SILENCE_MS = 900, DEDUP_MS = 90e3, GREY_CD_MS = 120e3;
 // нарезка речи на фразы: кадр = 20 мс
@@ -340,12 +340,14 @@ function hook(conn, guild) {
 const peers = (member) => [...(member.voice?.channel?.members.values() || [])].filter((m) => !m.user.bot && m.id !== member.id);
 const namesOf = (ms) => ms.flatMap((m) => [m.displayName, m.user.globalName, getUser(m.id)?.display_name]).filter(Boolean);
 async function fresh(member, guild) { return guild.members.fetch(member.id).catch(() => member); }
+const modOn = () => cfg().moderate !== false;
 async function handleLocal(member, pcm, guild, level) {
   const t0 = Date.now();
   const r = await recognize(to16k(stereo48ToMono(pcm), 48000));
   bump('utt'); bump('sec', Math.round(pcm.length / 192000));
   const e = { ...base(member, pcm, level), engine: r?.engine || asrEngine() || 'local', ms: Date.now() - t0, text: r?.text || '', words: r?.words || null };
   if (!r) e.note = 'распознаватель не ответил';
+  if (!modOn()) { journal(e); if (r?.text) maybeTalk(member, r.text, { guild }).catch((er) => warn(`Голос Клода: ${er.message}`)); return; }
   const il0 = r?.text ? await illegalVoice(await fresh(member, guild), r.text) : null;
   const il = il0?.action ? il0 : (r?.text ? await banVoice(await fresh(member, guild), r.text, announce) : null) || il0;
   if (il) Object.assign(e, il);
@@ -362,6 +364,7 @@ async function handleGroq(member, pcm, guild, level) {
   const text = await transcribe(wav16k(pcm));
   bump('utt'); bump('sec', Math.round(pcm.length / 192000));
   const e = { ...base(member, pcm, level), engine: 'groq', ms: Date.now() - t0, text: text || '' };
+  if (!modOn()) { journal(e); if (text) maybeTalk(member, text, { guild }).catch((er) => warn(`Голос Клода: ${er.message}`)); return; }
   const il0 = text ? await illegalVoice(await fresh(member, guild), text) : null;
   const il = il0?.action ? il0 : (text ? await banVoice(await fresh(member, guild), text, announce) : null) || il0;
   if (il) Object.assign(e, il);
@@ -377,7 +380,7 @@ async function handleGemini(member, pcm, guild, level) {
   const t0 = Date.now();
   const r = await geminiListen(wav16k(pcm), member.displayName, peers(member).map((m) => m.displayName));
   const e = { ...base(member, pcm, level), engine: 'gemini', ms: Date.now() - t0, text: r?.text || '', verdict: r?.hit ? 'hit' : null, quote: r?.hit?.quote, ai: r ? 'yes' : 'limit' };
-  if (r?.hit && Date.now() - (kv.get(`vmod:last:${member.id}`) || 0) >= DEDUP_MS) e.action = (await punish(await fresh(member, guild), r.hit, r.text)).action;
+  if (modOn() && r?.hit && Date.now() - (kv.get(`vmod:last:${member.id}`) || 0) >= DEDUP_MS) e.action = (await punish(await fresh(member, guild), r.hit, r.text)).action;
   journal(e);
 }
 
@@ -409,7 +412,7 @@ export async function voiceModTick() {
     const k = `vmod:ann:${best.id}`;
     if (cfg().announce && mainCh && Date.now() - (kv.get(k) || 0) > 6 * 3.6e6) {
       kv.set(k, Date.now());
-      await api.send(mainCh(), { content: `🎙️ **Клод зашёл в войс «${best.name}» и слушает.** За оскорбления — ${cfg().insultMute ? 'сначала предупреждение в ЛС, потом отстранение из войса' : 'предупреждение в ЛС'}. ${talkCfg().enabled !== false ? 'Скажи «Клод, …» — отвечу голосом 🗣️ ' : ''}Речь распознаётся прямо на сервере Клода, звук не записывается${cfg().saveTranscripts !== false ? `, а текст реплик хранится ${cfg().keepDays} дн. для проверки модерации` : ''} 🙂`, allowedMentions: { parse: [] } }).catch(() => {});
+      await api.send(mainCh(), { content: `🎙️ **Клод зашёл в войс «${best.name}» и слушает.** ${!modOn() ? '' : `За оскорбления — ${cfg().insultMute ? 'сначала предупреждение в ЛС, потом отстранение из войса' : 'предупреждение в ЛС'}. `}${talkCfg().enabled !== false ? 'Скажи «Клод, …» — отвечу голосом 🗣️ ' : ''}Речь распознаётся прямо на сервере Клода, звук не записывается${cfg().saveTranscripts !== false ? `, а текст реплик хранится ${cfg().keepDays} дн. для проверки модерации` : ''} 🙂`, allowedMentions: { parse: [] } }).catch(() => {});
     }
   }
 }
@@ -467,7 +470,7 @@ export function panelState() {
     engines: Object.entries(ENGINES).map(([id, E]) => ({ id, name: E.name, available: engineAvailable(id), ready: asrReady(id) })), asr: getSettings().voice?.asr || null,
     perms: { connect: !!me?.permissions.has(PermissionFlagsBits.Connect), move: !!me?.permissions.has(PermissionFlagsBits.MoveMembers), timeout: !!me?.permissions.has(PermissionFlagsBits.ModerateMembers) },
     stats: st,
-    config: { talk: talkCfg().enabled !== false, illegal: c.illegal !== false, insultMute: !!c.insultMute, aiDaily: c.aiDaily, geminiDaily: c.geminiDaily, keepDays: c.keepDays, saveTranscripts: c.saveTranscripts !== false, warnWindowH: c.warnWindowH, timeoutMin: c.timeoutMin, announce: c.announce !== false, greyPunish: !!c.greyPunish },
+    config: { moderate: c.moderate !== false, talk: talkCfg().enabled !== false, illegal: c.illegal !== false, insultMute: !!c.insultMute, aiDaily: c.aiDaily, geminiDaily: c.geminiDaily, keepDays: c.keepDays, saveTranscripts: c.saveTranscripts !== false, warnWindowH: c.warnWindowH, timeoutMin: c.timeoutMin, announce: c.announce !== false, greyPunish: !!c.greyPunish },
     strikes: active,
     log: db.prepare('SELECT * FROM vmod_log ORDER BY id DESC LIMIT 20').all().map((r) => ({ ...r, name: nameOf(r.user_id) })),
     total: db.prepare('SELECT COUNT(*) AS n FROM vmod_utt').get().n,
@@ -495,6 +498,7 @@ export function panelClearStrikes(uid) { kv.set(`vmod:strikes:${uid}`, []); kv.s
 export function panelSetConfig(p = {}) {
   const v = {};
   if (typeof p.listen === 'boolean') v.listen = p.listen;
+  if (typeof p.moderate === 'boolean') v.moderate = p.moderate;
   if (typeof p.saveTranscripts === 'boolean') v.saveTranscripts = p.saveTranscripts;
   if (typeof p.announce === 'boolean') v.announce = p.announce;
   if (typeof p.greyPunish === 'boolean') v.greyPunish = p.greyPunish;

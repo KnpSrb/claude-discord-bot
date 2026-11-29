@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -33,7 +34,23 @@ function freshData() {
   for (const f of ['claude.db', 'claude.db-wal', 'claude.db-shm']) {
     if (fs.existsSync(path.join(DATA, f))) fs.copyFileSync(path.join(DATA, f), path.join(data, f));
   }
+  enableModeration(path.join(data, 'claude.db'));
   return { dir, data };
+}
+
+/** На живом сервере модерацию могут выключить — тесты модерации всё равно проверяют её работу (только на копии базы) */
+function enableModeration(file) {
+  if (!fs.existsSync(file)) return;
+  const db = new DatabaseSync(file);
+  try {
+    const row = db.prepare("SELECT value FROM kv WHERE key = 'settings'").get();
+    if (!row) return;
+    const st = JSON.parse(row.value);
+    const on = (k, patch) => { st[k] = { ...(st[k] || {}), ...patch }; };
+    on('moderation', { enabled: true }); on('banwords', { enabled: true, voice: true }); on('chatmod', { enabled: true, illegalEnabled: true });
+    on('voice', { moderate: true, illegal: true }); on('sentinel', { flood: true, scam: true });
+    db.prepare("UPDATE kv SET value = ? WHERE key = 'settings'").run(JSON.stringify(st));
+  } finally { db.close(); }
 }
 
 function run(file) {
