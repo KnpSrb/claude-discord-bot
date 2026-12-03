@@ -141,6 +141,26 @@ let lastTopic = null;
 const str = (v, n = 400) => String(v ?? '').replace(/\[\[[^\]]*\]\]/g, '').trim().slice(0, n);
 
 /* ---------- виды контента: каждый возвращает { content, files?, react? } или null ---------- */
+/* ---------- реддит: случайные картинки, только SFW ---------- */
+const REDDIT_SUBS = ['memes', 'me_irl', 'meirl', 'animememes', 'wholesomememes', 'awwnime', 'cats', 'aww', 'Catmemes', 'PixelArt', 'gaming', 'MinecraftMemes', 'shitposting', 'AnimalsBeingDerps'];
+const REDDIT_CAPS = ['Жизненно.', 'Это я.', 'Это мы.', 'Мда.', 'Без комментариев.', 'Узнали?', 'Согласны?', 'Каждый раз.', 'Буквально я в понедельник.', 'Ору.', 'Красиво.', 'Хм.', 'Так и живём.', 'Опять.', 'Кто-то из вас.', 'Я в 3 часа ночи.', 'Когда сказали «на минутку».', 'Факты.', 'Ну а что поделать.', 'Мой любимый жанр.', 'Мне скинули, теперь вам.', 'Сохранил.', 'Это искусство.', 'Отметьте того самого.', 'Почему это так точно.', 'Я не понял, но мне нравится.', 'Вот это поворот.', 'Аж прослезился.', 'Мотивация на сегодня.', 'Ни убавить, ни прибавить.', 'План на вечер.', 'Реальность.', 'Ожидание vs реальность.', 'Вспомнил кое-кого.', 'Классика.', 'Шедевр.', 'Не спрашивайте.', 'Моё состояние.', 'Как и обещал.', 'Ну всё, хватит на сегодня.'];
+const IMG = /.(jpe?g|png|gif|webp)$/i;
+async function redditPosts(sub) {
+  const ok = (p) => p && !p.over_18 && !p.nsfw && !p.spoiler && IMG.test(p.url || '') && (p.ups ?? p.score ?? 0) >= 50;
+  try {
+    const r = await fetch(`https://www.reddit.com/r/${sub}/top.json?t=week&limit=50&raw_json=1`, { headers: { 'User-Agent': 'discord-bot/1.0' }, signal: AbortSignal.timeout(10e3) });
+    if (r.ok) {
+      const list = ((await r.json())?.data?.children || []).map((c) => c.data).filter(ok);
+      if (list.length) return list.map((p) => ({ id: p.id, url: p.url }));
+    }
+  } catch {}
+  try { // запасной путь, если реддит не пускает
+    const r = await fetch(`https://meme-api.com/gimme/${sub}/20`, { signal: AbortSignal.timeout(10e3) });
+    if (r.ok) return ((await r.json())?.memes || []).filter(ok).map((p) => ({ id: p.postLink, url: p.url }));
+  } catch (e) { warn(`Автопост: реддит r/${sub} недоступен (${e.message})`); }
+  return [];
+}
+
 const MAKERS = {
   async fact() {
     const j = await askAI('Расскажи один удивительный, но ПРАВДИВЫЙ факт (наука, животные, история, космос, игры) и добавь свою короткую реакцию. {"text": "факт + реакция, до 250 символов"}');
@@ -191,6 +211,20 @@ const MAKERS = {
     const c = await makeComic({ client: botRef?.client?.(), ch, background: true });
     return c && { content: `📺 **${c.title}** — комикс по мотивам чата`, files: [c.file] };
   },
+  async reddit() {
+    // случайная картинка с реддита + случайная подпись без ИИ (иногда выходит очень смешно)
+    const used = new Set(kv.get('autoPost:redditUsed') || []);
+    const subs = [...REDDIT_SUBS].sort(() => Math.random() - 0.5);
+    for (const sub of subs.slice(0, 4)) {
+      const posts = await redditPosts(sub);
+      const p = posts.filter((x) => !used.has(x.id)).sort(() => Math.random() - 0.5)[0];
+      if (!p) continue;
+      kv.set('autoPost:redditUsed', [...used, p.id].slice(-500));
+      return { content: `${pick(REDDIT_CAPS)}
+${p.url}` };
+    }
+    return null;
+  },
   async art() {
     if (noAI()) return null; // рисунок без нейросети не сделать
     const theme = fb('art');
@@ -200,8 +234,8 @@ const MAKERS = {
   },
 };
 export const TYPES = Object.keys(MAKERS);
-export const TYPE_NAMES = { comic: '📺 Комикс по чату', fact: '🧠 Факт', question: '❓ Вопрос дня', riddle: '🧩 Загадка', memory: '📜 Как это было', thought: '💭 Мысль', tip: '💡 Совет', rec: '✨ Клод советует', choice: '⚖️ Выбор', art: '🎨 Пиксель-арт' };
-const WEIGHTS = { comic: 3, fact: 3, question: 3, riddle: 2, memory: 2, thought: 2, tip: 1, rec: 2, choice: 2, art: 1 };
+export const TYPE_NAMES = { comic: '📺 Комикс по чату', fact: '🧠 Факт', question: '❓ Вопрос дня', riddle: '🧩 Загадка', memory: '📜 Как это было', thought: '💭 Мысль', tip: '💡 Совет', rec: '✨ Клод советует', choice: '⚖️ Выбор', art: '🎨 Пиксель-арт', reddit: '🖼️ С реддита' };
+const WEIGHTS = { comic: 3, fact: 3, question: 3, riddle: 2, memory: 2, thought: 2, tip: 1, rec: 2, choice: 2, art: 1, reddit: 3 };
 const enabledType = (t) => cfg().types?.[t] !== false;
 
 /* ---------- обучение на реакциях ---------- */

@@ -172,7 +172,7 @@ export const DEFAULTS = {
   autoQuote: { enabled: true, maxPerDay: 3, minGapHours: 3, chance: 0.35, minMsgs: 10 },
   autoMeme: { enabled: true, maxPerDay: 8, minGapHours: 1, chance: 0.5, minMsgs: 6, activeFrom: 11, activeTo: 23 },
   autoPost: { enabled: true, maxPerDay: 8, minGapMin: 50, chance: 0.5, activeFrom: 10, activeTo: 23, learn: true, followTopic: true,
-    types: { comic: true, fact: true, question: true, riddle: true, memory: true, thought: true, tip: true, rec: true, choice: true, art: true } }, // Клод сам постит факты, вопросы, загадки, воспоминания, арт… // Клод сам делает мем по чату
+    types: { comic: true, fact: true, question: true, riddle: true, memory: true, thought: true, tip: true, rec: true, choice: true, art: true, reddit: true } }, // Клод сам постит факты, вопросы, загадки, воспоминания, арт… // Клод сам делает мем по чату
   starboard: { enabled: true, emoji: '⭐', threshold: 3, channelId: '' },
   weekly: { enabled: true, weekday: 5, hour: 18, channelId: '' },
   econReport: { enabled: true, weekday: 1, hour: 10 }, // сводка экономики владельцу в ЛС: 1 — понедельник
