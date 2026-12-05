@@ -235,7 +235,8 @@ ${p.url}` };
 };
 export const TYPES = Object.keys(MAKERS);
 export const TYPE_NAMES = { comic: '📺 Комикс по чату', fact: '🧠 Факт', question: '❓ Вопрос дня', riddle: '🧩 Загадка', memory: '📜 Как это было', thought: '💭 Мысль', tip: '💡 Совет', rec: '✨ Клод советует', choice: '⚖️ Выбор', art: '🎨 Пиксель-арт', reddit: '🖼️ С реддита' };
-const WEIGHTS = { comic: 3, fact: 3, question: 3, riddle: 2, memory: 2, thought: 2, tip: 1, rec: 2, choice: 2, art: 1, reddit: 3 };
+// однотипные текстовые посты (факт, вопрос, мысль…) выключены — вместо них картинки с реддита
+const WEIGHTS = { comic: 3, fact: 0, question: 0, riddle: 0, memory: 1, thought: 0, tip: 0, rec: 0, choice: 0, art: 1, reddit: 12 };
 const enabledType = (t) => cfg().types?.[t] !== false;
 
 /* ---------- обучение на реакциях ---------- */
@@ -286,9 +287,10 @@ export const autoPostLog = () => (kv.get('autoPost:log') || []).slice(-15).rever
 function chooseType(only, exclude = new Set()) {
   if (only) return only;
   const recent = kv.get('autoPost:recent') || [];
-  const on = TYPES.filter((t) => enabledType(t) && !exclude.has(t));
+  const on = TYPES.filter((t) => WEIGHTS[t] > 0 && enabledType(t) && !exclude.has(t));
   if (!on.length) return null;
-  const pool = on.filter((t) => !recent.includes(t)).length ? on.filter((t) => !recent.includes(t)) : on.length ? on : TYPES;
+  const fresh = on.filter((t) => t === 'reddit' || !recent.includes(t)); // мемы с реддита могут идти подряд
+  const pool = fresh.length ? fresh : on;
   const w = (t) => WEIGHTS[t] * learnedMult(t);
   let r = Math.random() * pool.reduce((s, t) => s + w(t), 0);
   return pool.find((t) => (r -= w(t)) <= 0) || pool[0];
