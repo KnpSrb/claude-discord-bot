@@ -285,6 +285,22 @@ export async function onWeddingComponent(it) {
   return false;
 }
 
+/** Клод сам подаёт на развод (например, супруг(а) раз за разом игнорирует его капризы) */
+export async function claudeDivorce(reason = 'надоело, что меня не замечают', channelId = null) {
+  const w = spouse();
+  if (!w) return null;
+  kv.set('wed:spouse', null);
+  kv.set(`wed:no:${w.uid}`, Date.now() + DIVORCE_COOLDOWN);
+  const m = getMood();
+  setMood({ valence: Math.max(-1, m.valence - 0.3) }, 'развод');
+  const text = await aiLine(`Ты сам(а) решил подать на шуточный развод со своей «женой/мужем» на сервере. Причина: ${reason}. Скажи 1–2 предложения: драматично-смешно, без злобы, гордо уходишь.`, about(w.uid), '💔 Я подал на развод. Пиксели забираю, печеньки — тоже. Прощай, моя любовь… но не друг 🥲');
+  const ch = channelId || (typeof ctx?.mainChannelId === 'function' ? ctx.mainChannelId() : null);
+  if (ch && api?.send) await api.send(ch, { content: `💔 **Клод подал на развод!** ${nameOf(w.uid)}, вы были вместе ${days(w.ts)} дн.
+> ${text}`, allowedMentions: { parse: [] } }).catch(() => {});
+  info(`💔 Клод сам развёлся: ${nameOf(w.uid)} (${reason})`);
+  return w.uid;
+}
+
 /* ============================ раз в минуту ============================ */
 export async function weddingTick() {
   // ручной запуск предложения (из панели или скрипта): kv wed:proposeNow = {uid, ch}

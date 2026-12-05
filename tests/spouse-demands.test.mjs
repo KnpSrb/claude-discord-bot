@@ -14,7 +14,9 @@ db.prepare('UPDATE users SET affinity = 0.7 WHERE id = ?').run(U);
 kv.set('wed:spouse', { uid: U, ts: Date.now() - 3 * 864e5, guests: [] });
 kv.set(S.__t.KEY, null); kv.set(S.__t.STATS, null); kv.del(`dnd:${U}`);
 const dms = [], posts = [];
-S.attachDemands({ dm: async (uid, p) => dms.push({ uid, ...p }), send: async (ch, p) => posts.push(p) }, { mainChannelId: () => 'main' });
+const fakeApi = { dm: async (uid, p) => dms.push({ uid, ...p }), send: async (ch, p) => posts.push(p) };
+S.attachDemands(fakeApi, { mainChannelId: () => 'main' });
+(await import(new URL('../src/wedding.js', import.meta.url).href)).attachWedding(fakeApi, { mainChannelId: () => 'main' });
 const aff = () => db.prepare('SELECT affinity FROM users WHERE id = ?').get(U).affinity;
 
 // время каприза: днём, в запланированную минуту
@@ -44,7 +46,11 @@ ok(await S.demandsTick(d.until - 3 * 3.6e6) === 'reminded' && /всё ещё ж�
 const a1 = aff();
 ok(await S.demandsTick(d.until + 1000) === 'missed' && aff() < a1 && /Клод (дуется|обиделся|грустит)/.test(posts.at(-1).content), 'не успел(а): Клод дуется в чате, отношение падает');
 for (let i = 0; i < 2; i++) { const x = await S.makeDemand(U, 'gift'); await S.demandsTick(x.until + 1000); }
-ok(S.__t.stats().streakMiss === 3 && /о разводе/.test(posts.at(-1).content) && kv.get('wed:spouse')?.uid === U, '3 пропуска подряд — ворчит про развод, но сам не разводится');
+ok(S.__t.stats().streakMiss === 3 && /на развод/.test(posts.at(-1).content) && kv.get('wed:spouse')?.uid === U, '3 пропуска подряд — предупреждает о разводе, но пока женат');
+const wedBefore = kv.get('wed:spouse');
+let last; for (let i = 0; i < 2; i++) { const x = await S.makeDemand(U, 'gift'); last = await S.demandsTick(x.until + 1000); }
+ok(last === 'divorce' && kv.get('wed:spouse') === null && /подал на развод/.test(posts.at(-1).content) && kv.get(`wed:no:${U}`) > Date.now(), '5 пропусков подряд — Клод сам подаёт на развод');
+kv.set('wed:spouse', wedBefore); kv.del(`wed:no:${U}`);
 
 // /dnd — без капризов; развод — каприз снимается
 kv.set(S.__t.KEY, null); kv.set(`dnd:${U}`, true); kv.set(`wed:demandAt:${local().key}`, 0);

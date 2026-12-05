@@ -3,12 +3,12 @@
  *  🍪 купить ему печеньку (/shop → «Печенька») или 🎁 подарить предмет (/gift, лучше — «мечту дня»).
  *  Требование приходит в ЛС, на выполнение 24 часа, за 4 часа до конца — напоминание.
  *  Выполнил(а) → Клод счастлив, отношение растёт, в чат — короткое «спасибо».
- *  Не выполнил(а) → Клод дуется: настроение и отношение падают, в чат — жалоба; три раза подряд — ворчит про развод
- *  (сам не разводится). Кто включил /dnd или отказался от романтики — требований не получает.
+ *  Не выполнил(а) → Клод дуется: настроение и отношение падают, в чат — жалоба; три раза подряд — ворчит про развод,
+ *  пять раз подряд — сам подаёт на развод. Кто включил /dnd или отказался от романтики — требований не получает.
  *  Счёт выполненных и пропущенных капризов — в /marriage.
  */
 import { kv, db, getUser } from './db.js';
-import { getSpouse } from './wedding.js';
+import { getSpouse, claudeDivorce } from './wedding.js';
 import { claudeWish } from './claudegift.js';
 import { setMood, getMood } from './mood.js';
 import { getSettings } from './settings.js';
@@ -16,6 +16,7 @@ import { local } from './time.js';
 import { hooks } from './hooks.js';
 import { info, warn } from './logger.js';
 
+const DIVORCE_AFTER = 5;
 export const demandCfg = () => ({ enabled: true, fromHour: 12, toHour: 20, hours: 24, remindBefore: 4, ...(getSettings().spouseDemands || {}) });
 const nameOf = (id) => getUser(id)?.display_name || 'кто-то';
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -91,7 +92,13 @@ export async function demandsTick(now = Date.now()) {
       const s = stats(); s.missed++; s.streakMiss = s.uid === d.uid ? s.streakMiss + 1 : 1; s.uid = d.uid; kv.set(STATS, s);
       affinity(d.uid, -0.05); mood(-0.2, 0.25);
       let text = pick(SULK).replace('{name}', `**${nameOf(d.uid)}**`).replace('{what}', WHAT[d.kind]).replace('{thing}', THING[d.kind]);
-      if (s.streakMiss >= 3) text += `\n💔 Это уже ${s.streakMiss}-й раз подряд… Клод вслух задумывается о разводе. \`/marriage\``;
+      if (s.streakMiss >= DIVORCE_AFTER) {
+        await say(text);
+        s.streakMiss = 0; kv.set(STATS, s); kv.set(KEY, null);
+        await claudeDivorce(`${DIVORCE_AFTER} капризов подряд проигнорированы`);
+        return 'divorce';
+      }
+      if (s.streakMiss >= 3) text += `\n💔 Это уже ${s.streakMiss}-й раз подряд… Ещё ${DIVORCE_AFTER - s.streakMiss} — и Клод подаст на развод. \`/marriage\``;
       await say(text);
       info(`👑 Каприз пропущен: ${nameOf(d.uid)} — ${d.kind} (${s.streakMiss} подряд)`);
       return 'missed';
