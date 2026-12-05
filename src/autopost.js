@@ -145,8 +145,9 @@ const str = (v, n = 400) => String(v ?? '').replace(/\[\[[^\]]*\]\]/g, '').trim(
 const REDDIT_SUBS = ['memes', 'me_irl', 'meirl', 'animememes', 'wholesomememes', 'awwnime', 'cats', 'aww', 'Catmemes', 'PixelArt', 'gaming', 'MinecraftMemes', 'shitposting', 'AnimalsBeingDerps'];
 const REDDIT_CAPS = ['Жизненно.', 'Это я.', 'Это мы.', 'Мда.', 'Без комментариев.', 'Узнали?', 'Согласны?', 'Каждый раз.', 'Буквально я в понедельник.', 'Ору.', 'Красиво.', 'Хм.', 'Так и живём.', 'Опять.', 'Кто-то из вас.', 'Я в 3 часа ночи.', 'Когда сказали «на минутку».', 'Факты.', 'Ну а что поделать.', 'Мой любимый жанр.', 'Мне скинули, теперь вам.', 'Сохранил.', 'Это искусство.', 'Отметьте того самого.', 'Почему это так точно.', 'Я не понял, но мне нравится.', 'Вот это поворот.', 'Аж прослезился.', 'Мотивация на сегодня.', 'Ни убавить, ни прибавить.', 'План на вечер.', 'Реальность.', 'Ожидание vs реальность.', 'Вспомнил кое-кого.', 'Классика.', 'Шедевр.', 'Не спрашивайте.', 'Моё состояние.', 'Как и обещал.', 'Ну всё, хватит на сегодня.'];
 const IMG = /.(jpe?g|png|gif|webp)$/i;
-async function redditPosts(sub) {
-  const ok = (p) => p && !p.over_18 && !p.nsfw && !p.spoiler && IMG.test(p.url || '') && (p.ups ?? p.score ?? 0) >= 50;
+async function redditPosts(sub, nsfw = false) {
+  // 18+ — только если канал в Discord помечен как 18+ (иначе это нарушение правил Discord)
+  const ok = (p) => p && (nsfw || (!p.over_18 && !p.nsfw)) && !p.spoiler && IMG.test(p.url || '') && (p.ups ?? p.score ?? 0) >= 50;
   try {
     const r = await fetch(`https://www.reddit.com/r/${sub}/top.json?t=week&limit=50&raw_json=1`, { headers: { 'User-Agent': 'discord-bot/1.0' }, signal: AbortSignal.timeout(10e3) });
     if (r.ok) {
@@ -211,12 +212,13 @@ const MAKERS = {
     const c = await makeComic({ client: botRef?.client?.(), ch, background: true });
     return c && { content: `📺 **${c.title}** — комикс по мотивам чата`, files: [c.file] };
   },
-  async reddit() {
+  async reddit(ch) {
+    const nsfw = !!(await botRef?.channel?.(ch).catch(() => null))?.nsfw;
     // случайная картинка с реддита + случайная подпись без ИИ (иногда выходит очень смешно)
     const used = new Set(kv.get('autoPost:redditUsed') || []);
     const subs = [...REDDIT_SUBS].sort(() => Math.random() - 0.5);
     for (const sub of subs.slice(0, 4)) {
-      const posts = await redditPosts(sub);
+      const posts = await redditPosts(sub, nsfw);
       const p = posts.filter((x) => !used.has(x.id)).sort(() => Math.random() - 0.5)[0];
       if (!p) continue;
       kv.set('autoPost:redditUsed', [...used, p.id].slice(-500));
