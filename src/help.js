@@ -16,10 +16,10 @@ const SECTIONS = [
   { id: 'social', title: '💬 Общение', emoji: '💬', cmds: ['profile', 'rank', 'top', 'relation', 'pairs', 'ship', 'roast', 'quote', 'fame', 'confess', 'vestnik', 'poll', 'birthday', 'santa', 'capsule'] },
   { id: 'claude', title: '🤖 Клод', emoji: '🤖', cmds: ['mood', 'pic', 'memory', 'forget', 'diary', 'marriage', 'draw', 'meme', 'horoscope', 'tldr', 'remind', 'wrapped', 'panel', 'privacy', 'dnd', 'status'] },
   { id: 'order', title: '⚖️ Суд и правила', emoji: '⚖️', cmds: ['court', 'voicemod'] },
-  { id: 'holiday', title: '🎉 Праздники', emoji: '🎉', cmds: ['advent', 'trick', 'valentine'] },
+  { id: 'holiday', title: '🎉 Праздники', emoji: '🎉', cmds: ['advent', 'snowball', 'tree', 'trick', 'valentine'] },
   { id: 'more', title: '🧩 Ещё', emoji: '🧩', cmds: ['secrets'] },
 ];
-const SEASON_HINT = '`/advent` появляется 1 декабря, `/trick` — 25 октября (Хэллоуин), `/valentine` — 10 февраля.';
+const SEASON_HINT = '`/advent`, `/snowball` и `/tree` появляются 1 декабря, `/trick` — 25 октября (Хэллоуин), `/valentine` — 10 февраля.';
 
 let hidden = new Set();
 /** Команды, которых в справке быть не должно (features.js передаёт их при запуске) */

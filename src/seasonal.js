@@ -2,6 +2,7 @@
  * Новогодний сезон (1 декабря — 10 января):
  *  - Клод в шапке Санты, на GIF идёт снег, в ответах — праздничное настроение;
  *  - /advent — адвент-календарь: каждый день декабря открывается окошко с наградой;
+ *  - снежки, снежная битва и общая ёлка — в newyear.js;
  *  - 31 декабря — Wrapped для сервера и каждого, в полночь — поздравление с Новым годом.
  */
 import crypto from 'node:crypto';
@@ -45,7 +46,7 @@ export function holiday(ts = Date.now()) {
 /** Праздничные команды видны в Discord только в свой сезон — так они не занимают место в лимите 100 команд */
 export function commandInSeason(name, ts = Date.now()) {
   const h = holiday(ts);
-  if (name === 'advent') return h === 'newyear';
+  if (name === 'advent' || name === 'snowball' || name === 'tree') return h === 'newyear';
   if (name === 'trick') return h === 'halloween';
   if (name === 'valentine') return h === 'valentine';
   return true;

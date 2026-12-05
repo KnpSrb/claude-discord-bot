@@ -13,6 +13,7 @@ import { guardianCommands, onGuardianCommand, onPrivacyButton, attachGuardian, m
 import { db, kv } from './db.js';
 import { memoryTick } from './memory.js';
 import { seasonalCommands, onSeasonalCommand, seasonalTick } from './seasonal.js';
+import { newYearCommands, onNewYearCommand, onNewYearComponent, newYearTick } from './newyear.js';
 import { wrappedCommands, onWrappedCommand, postWrapped } from './wrapped.js';
 import { communityCommands, onCommunityCommand, birthdayFromMessage, birthdaysFromFacts, birthdayTick, onReactionAdd as communityReaction } from './community.js';
 import { games2Commands, onGames2Command, onGames2Component } from './games2.js';
@@ -66,7 +67,7 @@ setRoastFn(makeRoast);
 import { helpCommands, onHelpCommand, onHelpComponent, setHelpHidden } from './help.js';
 
 export const featureCommands = [
-  ...helpCommands, ...economyCommands, ...seasonalCommands, ...wrappedCommands, ...communityCommands, ...games2Commands, ...extrasCommands, ...secretCommands, ...guardianCommands, ...sentinelCommands, ...casinoCommands,
+  ...helpCommands, ...economyCommands, ...seasonalCommands, ...newYearCommands, ...wrappedCommands, ...communityCommands, ...games2Commands, ...extrasCommands, ...secretCommands, ...guardianCommands, ...sentinelCommands, ...casinoCommands,
   ...games3Commands, ...fishingCommands, ...bankCommands, ...mafiaCommands, ...pressCommands, ...treasuryCommands, ...inventoryCommands, ...caseCommands, ...arcanaCommands, ...ordersCommands, ...fundCommands, ...pokerCommands, ...sourceCommands,
   ...giftCommands, ...canvasCommands, ...comicCommands, ...courtCommands, ...weddingCommands, ...cipherCommands, ...exchangeCommands, ...cardCommands, ...lifeCommands, ...stockCommands, ...auctionCommands, ...electCommands, ...heistCommands, ...voiceModCommands,
 ];
@@ -84,7 +85,7 @@ export async function onFeatureAutocomplete(it) {
 
 /** Слэш-команды и меню; true — если обработано */
 export async function onFeatureCommand(it) {
-  for (const h of [onHelpCommand, onEconomyCommand, onSeasonalCommand, onWrappedCommand, onCommunityCommand, onGames2Command, onExtrasCommand, onSecretCommand, onGuardianCommand, onSentinelCommand, onCasinoCommand, onBjTableCommand, onGames3Command, onFishingCommand, onBankCommand, onMafiaCommand, onPressCommand, onTreasuryCommand, onInventoryCommand, onCaseCommand, onArcanaCommand, onOrdersCommand, onFundCommand, onPokerCommand, onArchiveCommand, onSourceCommand, gifts.onGiftCommand, onCanvasCommand, onComicCommand, onCourtCommand, onWeddingCommand, onCipherCommand, onExchangeCommand, onCardCommand, onLifeCommand, onStockCommand, onAuctionCommand, onElectCommand, onHeistCommand, onVoiceModCommand]) {
+  for (const h of [onHelpCommand, onEconomyCommand, onSeasonalCommand, onNewYearCommand, onWrappedCommand, onCommunityCommand, onGames2Command, onExtrasCommand, onSecretCommand, onGuardianCommand, onSentinelCommand, onCasinoCommand, onBjTableCommand, onGames3Command, onFishingCommand, onBankCommand, onMafiaCommand, onPressCommand, onTreasuryCommand, onInventoryCommand, onCaseCommand, onArcanaCommand, onOrdersCommand, onFundCommand, onPokerCommand, onArchiveCommand, onSourceCommand, gifts.onGiftCommand, onCanvasCommand, onComicCommand, onCourtCommand, onWeddingCommand, onCipherCommand, onExchangeCommand, onCardCommand, onLifeCommand, onStockCommand, onAuctionCommand, onElectCommand, onHeistCommand, onVoiceModCommand]) {
     if (await h(it, { addCoins })) return true;
   }
   return false;
@@ -93,6 +94,7 @@ export async function onFeatureCommand(it) {
 /** Кнопки и модальные окна */
 export async function onFeatureComponent(it) {
   if (await onHelpComponent(it)) return true;
+  if (await onNewYearComponent(it)) return true;
   if (await onModlogComponent(it)) return true;
   if (await onBjTableComponent(it)) return true;
   if (it.isButton?.() && await onPrivacyButton(it)) return true;
@@ -222,6 +224,7 @@ export function startFeatures() {
     econReportTick().catch((e) => warn(`Сводка экономики: ${e.message}`)); // свой процесс, не ждём
     await dramaTick().catch((e) => warn(`Сюжеты: ${e.message}`));
     await cipherTick(bot).catch((e) => warn(`Шифровки: ${e.message}`));
+    await newYearTick(bot, typeof ctx.mainChannelId === 'function' ? ctx.mainChannelId() : ctx.mainChannelId).catch((e) => warn(`Новый год: ${e.message}`));
     await seasonalTick(bot, { mainChannelId: ctx.mainChannelId, postWrapped: (o) => postWrapped({ ...o, bot }) }).catch((e) => warn(`Сезон: ${e.message}`));
   }, 60 * 1000).unref();
   setInterval(async () => {
