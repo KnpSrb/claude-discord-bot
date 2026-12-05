@@ -5,7 +5,7 @@
 import { economyCommands, onEconomyCommand, earnFromMessage, refreshOutfit, setRoastFn, addCoins, wallet, onEconomyComponent } from './economy.js';
 import { autoQuoteTick } from './autoquote.js';
 import { autoMemeTick } from './automeme.js';
-import { autoPostTick } from './autopost.js';
+import { autoPostTick, memeFeedTick } from './autopost.js';
 import { autoPollTick } from './autopoll.js';
 import { casinoCommands, onCasinoCommand, lotteryTick, snapshotTick } from './casino.js';
 import { sentinelCommands, onSentinelCommand, sentinelOnMessage, fairEarning, attachSentinel, sentinelTick, sentinelSlowTick } from './sentinel.js';
@@ -238,6 +238,7 @@ export function startFeatures() {
     await sentinelSlowTick().catch(() => {});
     await autoPollTick(bot).catch((e) => warn(`Автоопрос: ${e.message}`));
     await autoPostTick(bot, ctx).catch((e) => warn(`Автопост: ${e.message}`));
+    await memeFeedTick(bot).catch((e) => warn(`Лента мемов: ${e.message}`));
   }, 10 * 60 * 1000).unref();
 }
 

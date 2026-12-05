@@ -143,6 +143,7 @@ const str = (v, n = 400) => String(v ?? '').replace(/\[\[[^\]]*\]\]/g, '').trim(
 /* ---------- виды контента: каждый возвращает { content, files?, react? } или null ---------- */
 /* ---------- реддит: случайные картинки, только SFW ---------- */
 const REDDIT_SUBS = ['memes', 'me_irl', 'meirl', 'animememes', 'wholesomememes', 'awwnime', 'cats', 'aww', 'Catmemes', 'PixelArt', 'gaming', 'MinecraftMemes', 'shitposting', 'AnimalsBeingDerps'];
+const MEME_SUBS_18 = ['animememes', 'Animemes', 'goodanimemes', 'hentaimemes', 'dankmemes'];
 const REDDIT_CAPS = ['Жизненно.', 'Это я.', 'Это мы.', 'Мда.', 'Без комментариев.', 'Узнали?', 'Согласны?', 'Каждый раз.', 'Буквально я в понедельник.', 'Ору.', 'Красиво.', 'Хм.', 'Так и живём.', 'Опять.', 'Кто-то из вас.', 'Я в 3 часа ночи.', 'Когда сказали «на минутку».', 'Факты.', 'Ну а что поделать.', 'Мой любимый жанр.', 'Мне скинули, теперь вам.', 'Сохранил.', 'Это искусство.', 'Отметьте того самого.', 'Почему это так точно.', 'Я не понял, но мне нравится.', 'Вот это поворот.', 'Аж прослезился.', 'Мотивация на сегодня.', 'Ни убавить, ни прибавить.', 'План на вечер.', 'Реальность.', 'Ожидание vs реальность.', 'Вспомнил кое-кого.', 'Классика.', 'Шедевр.', 'Не спрашивайте.', 'Моё состояние.', 'Как и обещал.', 'Ну всё, хватит на сегодня.'];
 const IMG = /.(jpe?g|png|gif|webp)$/i;
 async function redditPosts(sub, nsfw = false) {
@@ -344,4 +345,31 @@ export async function autoPostTick(bot, ctx, { force = false, type = null, now =
   kv.set('autoPost:log', [...(kv.get('autoPost:log') || []), { id: sent?.id, ch, type: t, at: now, topic: lastTopic || null }].slice(-60));
   info(`📣 Автопост (${t}${lastTopic ? `, тема «${lastTopic}»` : ''}): ${post.content.replace(/\n/g, ' ').slice(0, 80)}`);
   return { type: t, topic: lastTopic, ...post };
+}
+
+/* ---------- лента мемов в отдельный канал 18+ ---------- */
+export const memeFeedCfg = () => ({ enabled: true, name: 'мемы-18', perDay: 12, gapMin: 40, from: 10, to: 24, ...(getSettings().memeFeed || {}) });
+/** Ищет на сервере канал с названием memeFeed.name; постит туда, только если он помечен 18+ */
+export async function memeFeedTick(bot, { force = false, now = Date.now() } = {}) {
+  const c = memeFeedCfg();
+  if ((!c.enabled && !force) || !bot?.isReady?.()) return null;
+  const chan = bot.client?.()?.channels?.cache?.find?.((x) => x.name === c.name && x.isTextBased?.());
+  if (!chan?.nsfw) return null; // нет канала или он не помечен 18+ — ничего не постим
+  const L = local(now), nk = `memeFeed:n:${L.key}`;
+  if (!force) {
+    if (L.h < c.from || L.h >= c.to || (kv.get(nk) || 0) >= c.perDay || now - (kv.get('memeFeed:at') || 0) < c.gapMin * 60e3) return null;
+    if (Math.random() > 0.6) return null;
+  }
+  const used = new Set(kv.get('autoPost:redditUsed') || []);
+  for (const sub of [...REDDIT_SUBS, ...MEME_SUBS_18].sort(() => Math.random() - 0.5).slice(0, 4)) {
+    const p = (await redditPosts(sub, true)).filter((x) => !used.has(x.id)).sort(() => Math.random() - 0.5)[0];
+    if (!p) continue;
+    kv.set('autoPost:redditUsed', [...used, p.id].slice(-500));
+    const content = `${pick(REDDIT_CAPS)}\n${p.url}`;
+    await chan.send({ content, allowedMentions: { parse: [] } });
+    kv.set('memeFeed:at', now); kv.set(nk, (kv.get(nk) || 0) + 1);
+    info(`🔞 Лента мемов (r/${sub}): ${content.replace(/\n/g, ' ')}`);
+    return { sub, url: p.url };
+  }
+  return null;
 }

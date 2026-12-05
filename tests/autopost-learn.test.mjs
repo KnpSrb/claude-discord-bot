@@ -65,5 +65,11 @@ const seen = new Set();
 for (let i = 0; i < 40; i++) { kv.set('autoPost:recent', []); const r = await A.autoPostTick(bot, { mainChannelId: () => CH }, { force: true }); if (r) seen.add(r.type); }
 ok(!seen.has('reddit'), `выключенные виды не постятся; были: ${[...seen].join(', ')}`);
 updateSettings({ autoPost: { types: { reddit: true } } });
+// лента мемов: только в канал «мемы-18» и только если он помечен 18+
+const feed = [];
+const fb = (nsfw) => ({ isReady: () => true, client: () => ({ channels: { cache: [{ name: 'мемы-18', nsfw, isTextBased: () => true, send: async (p) => feed.push(p) }] } }) });
+ok(await A.memeFeedTick(fb(false), { force: true }) === null && !feed.length, 'канал не помечен 18+ — лента молчит');
+ok((await A.memeFeedTick(fb(true), { force: true }))?.url && /i.redd.it/.test(feed.at(-1)?.content), 'канал 18+ — мем отправлен');
+ok(await A.memeFeedTick({ isReady: () => true, client: () => ({ channels: { cache: [] } }) }, { force: true }) === null, 'канала нет — ничего');
 console.log(bad ? `ИТОГ: ${bad} ОШИБОК` : 'ИТОГ: OK');
 process.exit(bad ? 1 : 0);
