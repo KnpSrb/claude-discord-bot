@@ -13,6 +13,7 @@ import { guardianCommands, onGuardianCommand, onPrivacyButton, attachGuardian, m
 import { db, kv } from './db.js';
 import { memoryTick } from './memory.js';
 import { seasonalCommands, onSeasonalCommand, seasonalTick } from './seasonal.js';
+import { frostOnMessage } from './frost.js';
 import { newYearCommands, onNewYearCommand, onNewYearComponent, newYearTick } from './newyear.js';
 import { wrappedCommands, onWrappedCommand, postWrapped } from './wrapped.js';
 import { communityCommands, onCommunityCommand, birthdayFromMessage, birthdaysFromFacts, birthdayTick, onReactionAdd as communityReaction } from './community.js';
@@ -130,6 +131,7 @@ export function onFeatureMessage(msg, data, { addressed }) {
     if (sealed?.block) return sealed;
     if (fairEarning(data)) { earnFromMessage(data.authorId, data.createdAt); chatDrop(msg, data); }
     secretsOnMessage(msg, data);
+    if (fairEarning(data)) frostOnMessage(msg, data);
     chatModOnMessage(msg, data).catch((e) => warn(`Травля Клода: ${e.message}`));
     wantedOnMessage(msg, data);
     romanceOptOut(data);
