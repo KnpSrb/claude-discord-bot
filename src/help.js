@@ -11,7 +11,7 @@ const SECTIONS = [
   { id: 'money', title: '🏦 Деньги и банк', emoji: '🏦', cmds: ['bank', 'daily', 'coins', 'pay', 'give', 'request', 'bet', 'tax', 'shop', 'buy', 'lavka', 'gift', 'treasury', 'economy'] },
   { id: 'work', title: '💼 Работа, бизнес, биржа', emoji: '💼', cmds: ['job', 'biz', 'estate', 'crypto', 'stock', 'auction', 'orders', 'fund', 'elect'] },
   { id: 'casino', title: '🎰 Казино', emoji: '🎰', cmds: ['blackjack', 'slots', 'coinflip', 'wheel', 'mines', 'crash', 'poker', 'case', 'lottery'] },
-  { id: 'items', title: '🎣 Рыбалка и предметы', emoji: '🎣', cmds: ['fish', 'bag', 'market', 'inv', 'craft'] },
+  { id: 'items', title: '🎣 Рыбалка и предметы', emoji: '🎣', cmds: ['fish', 'bag', 'market', 'inv', 'craft', 'materials'] },
   { id: 'games', title: '🎮 Игры', emoji: '🎮', cmds: ['quiz', 'guess', 'wordle', 'duel', 'heist', 'mafia', 'cipher', 'canvas', 'wyr'] },
   { id: 'social', title: '💬 Общение', emoji: '💬', cmds: ['profile', 'rank', 'top', 'relation', 'pairs', 'ship', 'roast', 'quote', 'fame', 'confess', 'vestnik', 'poll', 'birthday', 'santa', 'capsule'] },
   { id: 'claude', title: '🤖 Клод', emoji: '🤖', cmds: ['mood', 'pic', 'memory', 'forget', 'diary', 'marriage', 'draw', 'meme', 'horoscope', 'tldr', 'remind', 'wrapped', 'panel', 'privacy', 'dnd', 'status'] },

@@ -1,7 +1,7 @@
 /**
  * 🎒 Инвентарь: ~160 предметов в 11 разделах (+ рыба и купоны).
  *  Откуда: /case — кейсы с рулеткой (cases.js), случайные находки за сообщения в чате,
- *          сундуки и паки, бутылки с записками на рыбалке, крафт (/craft), лавка Клода (/lavka).
+ *          сундуки и паки, бутылки с записками на рыбалке, крафт (/craft), лавка Клода (/lavka), магазин материалов (/materials).
  *  Зачем: съесть (XP), выпить зелье (удача, скорость, жадность, магнит, страховка казино…), открыть сундук,
  *         угостить Клода, подарить другу, продать Клоду или на рынке, собрать серии карточек (награда),
  *         поставить на витрину, а инструменты работают, пока лежат в рюкзаке.
@@ -29,7 +29,7 @@ import { hooks } from './hooks.js';
 import { makeGiftHandlers, shelfView } from './claudegift.js';
 
 export const invCfg = () => ({
-  enabled: true, casesPerDay: 20, dropChance: 1 / 60, dropsPerDay: 3, shopMarkup: 1.5, shopPerDay: 3, shopSlots: 8, feedPerDay: 3,
+  enabled: true, casesPerDay: 20, dropChance: 1 / 60, dropsPerDay: 3, shopMarkup: 1.5, shopPerDay: 3, shopSlots: 8, materialMarkup: 2.2, feedPerDay: 3,
   ...(getSettings().inventory || {}),
 });
 const ORDER = ['junk', 'common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'];
@@ -257,7 +257,10 @@ function shopView(uid) {
     components: [
       new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('lv:buy').setPlaceholder('🛒 Купить…')
         .addOptions(stock.map((d) => ({ label: `${d.ru} — ${shopPrice(d)}`.slice(0, 100), value: d.id, emoji: d.em })))),
-      new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('inv:home').setLabel('Инвентарь').setEmoji('🎒').setStyle(ButtonStyle.Secondary)),
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('mt:open').setLabel('Материалы для крафта').setEmoji('🧱').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('inv:home').setLabel('Инвентарь').setEmoji('🎒').setStyle(ButtonStyle.Secondary),
+      ),
     ],
     flags: MessageFlags.Ephemeral,
   };
@@ -276,6 +279,62 @@ function shopBuy(uid, id) {
   return { text: `🛒 Куплено: ${d.em} **${d.ru}** за ${price} ${COIN}. Уже в рюкзаке!` };
 }
 
+/* ============================ магазин материалов ============================ */
+/** Всё, что нужно хотя бы в одном рецепте. Есть в продаже всегда, без дневного лимита */
+export const MATERIALS = [...new Set(RECIPES.flatMap((r) => Object.keys(r.need)))].map((id) => CATALOG[id])
+  .sort((a, b) => a.price - b.price || a.ru.localeCompare(b.ru));
+const MAT_GROUPS = [
+  { ru: 'Материалы', em: '🧵', cats: ['mat'] },
+  { ru: 'Руда, слитки, камни', em: '⛏️', cats: ['ore', 'gem'] },
+  { ru: 'Еда, находки, инструменты', em: '🧺', cats: null },
+];
+const inGroup = (g, d) => (g.cats ? g.cats.includes(d.cat) : !MAT_GROUPS.some((x) => x.cats?.includes(d.cat)));
+export const materialGroups = () => MAT_GROUPS.map((g) => ({ ...g, items: MATERIALS.filter((d) => inGroup(g, d)) }));
+/** Наценка выше, чем в лавке: иначе можно скупать материалы, крафтить и продавать Клоду с прибылью (см. tests/materials.test.mjs) */
+export const materialPrice = (d) => Math.max(3, Math.ceil(d.price * invCfg().materialMarkup * (hooks.shopPriceMult?.() ?? 1)));
+
+function materialsView(uid, pick = null, note = '') {
+  const h = have(uid), d = MATERIALS.find((x) => x.id === pick);
+  const embed = new EmbedBuilder().setColor(0x6b8e5a).setTitle('🧱 Магазин материалов')
+    .setFooter({ text: `У тебя ${wallet(uid).coins} монет · выручка идёт в кошелёк Клода` });
+  const comps = materialGroups().map((g, i) => new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`mt:pick:${i}`).setPlaceholder(`${g.em} ${g.ru}…`)
+    .addOptions(g.items.map((x) => ({ label: `${x.ru} — ${materialPrice(x)}`.slice(0, 100), value: x.id, emoji: x.em, description: `есть: ${h(x.id)}`, default: x.id === pick })))));
+  const files = [];
+  if (d) {
+    const price = materialPrice(d), used = RECIPES.filter((r) => r.need[d.id]).map((r) => `${CATALOG[r.out].em} ${CATALOG[r.out].ru} (×${r.need[d.id]})`);
+    embed.setTitle(`${d.em} ${d.ru} — ${price} ${COIN}`).setThumbnail('attachment://item.png')
+      .setDescription(`${RARITY[d.rarity].em} ${RARITY[d.rarity].ru} · у тебя: **${h(d.id)}**\n🔨 Нужен для: ${used.join(', ')}${note ? `\n\n${note}` : ''}`);
+    files.push(new AttachmentBuilder(renderItemCard(d), { name: 'item.png' }));
+    comps.push(new ActionRowBuilder().addComponents(...[1, 5, 10].map((n) => new ButtonBuilder().setCustomId(`mt:buy:${d.id}:${n}:${price * n}`)
+      .setLabel(`×${n} · ${price * n}`).setEmoji('🛒').setStyle(ButtonStyle.Success).setDisabled(wallet(uid).coins < price * n))));
+  } else {
+    embed.setDescription(`Здесь есть всё, что нужно для рецептов из /craft: **${MATERIALS.length}** товаров, всегда в наличии.\n\n${materialGroups().map((g) => `${g.em} **${g.ru}**\n${g.items.map((x) => `${x.em} ${x.ru} — ${materialPrice(x)}`).join(' · ')}`).join('\n\n')}`.slice(0, 4000));
+  }
+  comps.push(new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('inv:craft').setLabel('Верстак').setEmoji('🔨').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('inv:home').setLabel('Инвентарь').setEmoji('🎒').setStyle(ButtonStyle.Secondary),
+  ));
+  return { embeds: [embed], components: comps, files, attachments: [], flags: MessageFlags.Ephemeral };
+}
+/** Купить набор { id: сколько }. shown — цена на кнопке: если стало дороже, не списываем молча */
+export function buyMaterials(uid, need, shown = Infinity) {
+  const list = Object.entries(need).map(([id, n]) => ({ d: MATERIALS.find((x) => x.id === id), n }));
+  if (!list.length) return { error: 'Всё нужное уже есть' };
+  if (list.some((x) => !x.d || !Number.isInteger(x.n) || x.n < 1 || x.n > 50)) return { error: 'Такого в магазине нет' };
+  const sum = list.reduce((a, { d, n }) => a + materialPrice(d) * n, 0);
+  if (sum > shown) return { error: `Цена изменилась: теперь ${sum} ${COIN}. Открой магазин заново` };
+  const what = list.map(({ d, n }) => `${d.em} ${d.ru} ×${n}`).join(', ');
+  if (!spend(uid, sum, `материалы: ${list.map((x) => `${x.d.id}×${x.n}`).join(', ')}`.slice(0, 200))) return { error: `Не хватает: нужно ${sum}, у тебя ${wallet(uid).coins} ${COIN}` };
+  toPurse(sum, 'магазин', `материалы: ${what}`.slice(0, 200), uid);
+  for (const { d, n } of list) for (let i = 0; i < n; i++) { addItem(uid, d.id, {}); noteCatch(uid, d.id, 0); } // покупка — не находка, поэтому не gain()
+  return { sum, text: `🛒 Куплено: ${what} за **${sum}** ${COIN}` };
+}
+/** Чего не хватает для рецепта: { id: сколько } */
+export function missingFor(uid, r) {
+  const h = have(uid);
+  return Object.fromEntries(Object.entries(r.need).map(([id, n]) => [id, n - h(id)]).filter(([, n]) => n > 0));
+}
+
 /* ============================ крафт ============================ */
 const have = (uid) => { const m = counts(uid); return (id) => m.get(id)?.free || 0; };
 const canCraft = (h, r) => Object.entries(r.need).every(([id, n]) => h(id) >= n);
@@ -288,7 +347,7 @@ function craftView(uid, idx = null) {
     const r = RECIPES[idx], d = CATALOG[r.out];
     embed.setTitle(`🔨 ${d.em} ${d.ru}`).setDescription(`${RARITY[d.rarity].em} ${RARITY[d.rarity].ru} · Клод даст ${d.price} ${COIN}\n${useDesc(d)}\n\n**Нужно:** ${fmt(r)}`);
   } else {
-    embed.setDescription(`Можно собрать сейчас: **${ready.filter((x) => x.ok).length}** из ${RECIPES.length}\n\n${ready.filter((x) => x.ok).map(({ r }) => `✅ ${CATALOG[r.out].em} **${CATALOG[r.out].ru}** ← ${fmt(r)}`).join('\n').slice(0, 3500) || '_Пока ничего — открывай кейсы (/case), рыбачь и собирай находки в чате._'}`);
+    embed.setDescription(`Можно собрать сейчас: **${ready.filter((x) => x.ok).length}** из ${RECIPES.length}\n\n${ready.filter((x) => x.ok).map(({ r }) => `✅ ${CATALOG[r.out].em} **${CATALOG[r.out].ru}** ← ${fmt(r)}`).join('\n').slice(0, 3500) || '_Пока ничего — открывай кейсы (/case), рыбачь, собирай находки в чате или купи материалы (/materials)._'}`);
   }
   const sorted = [...ready].sort((a, b) => b.ok - a.ok);
   const sel = (part, n) => new StringSelectMenuBuilder().setCustomId(`craft:pick:${n}`).setPlaceholder(n ? '📜 Остальные рецепты…' : '📜 Рецепты…')
@@ -297,6 +356,11 @@ function craftView(uid, idx = null) {
   if (sorted.length > 25) comps.push(new ActionRowBuilder().addComponents(sel(sorted.slice(25, 50), 1)));
   const btns = [new ButtonBuilder().setCustomId('inv:home').setLabel('Инвентарь').setEmoji('🎒').setStyle(ButtonStyle.Secondary)];
   if (idx != null) btns.unshift(new ButtonBuilder().setCustomId(`craft:do:${idx}`).setLabel('Собрать').setEmoji('🔨').setStyle(ButtonStyle.Success).setDisabled(!canCraft(h, RECIPES[idx])));
+  if (idx != null && !canCraft(h, RECIPES[idx])) {
+    const cost = Object.entries(missingFor(uid, RECIPES[idx])).reduce((a, [id, n]) => a + materialPrice(CATALOG[id]) * n, 0);
+    btns.splice(1, 0, new ButtonBuilder().setCustomId(`mt:miss:${idx}:${cost}`).setLabel(`Докупить недостающее · ${cost}`).setEmoji('🛒').setStyle(ButtonStyle.Primary).setDisabled(wallet(uid).coins < cost));
+  }
+  btns.push(new ButtonBuilder().setCustomId('mt:open').setLabel('Материалы').setEmoji('🧱').setStyle(ButtonStyle.Secondary));
   comps.push(new ActionRowBuilder().addComponents(...btns));
   const files = idx != null ? [new AttachmentBuilder(renderItemCard(CATALOG[RECIPES[idx].out]), { name: 'item.png' })] : [];
   if (files.length) embed.setThumbnail('attachment://item.png');
@@ -521,11 +585,12 @@ export const inventoryCommands = [
     .addUserOption((o) => o.setName('кто').setDescription('Посмотреть чужой инвентарь и витрину').setRequired(false)),
   new SlashCommandBuilder().setName('craft').setDescription('🔨 Верстак: собрать удочку, кирку, зелье, декор из материалов'),
   new SlashCommandBuilder().setName('lavka').setDescription('🏪 Лавка Клода: зелья, сундуки, паки карточек (товар меняется каждый день)'),
+  new SlashCommandBuilder().setName('materials').setDescription('🧱 Магазин материалов: всё, что нужно для крафта, всегда в наличии'),
 ].map((c) => c.toJSON());
 
 export async function onInventoryCommand(it) {
   const n = it.commandName;
-  if (!['inv', 'craft', 'lavka'].includes(n)) return false;
+  if (!['inv', 'craft', 'lavka', 'materials'].includes(n)) return false;
   if (invCfg().enabled === false) { await eph(it, 'Инвентарь выключен'); return true; }
   if (n === 'inv') {
     const u = it.options.getUser('кто');
@@ -536,6 +601,7 @@ export async function onInventoryCommand(it) {
   }
   else if (n === 'craft') await it.reply(craftView(it.user.id));
   else if (n === 'lavka') await it.reply(shopView(it.user.id));
+  else if (n === 'materials') await it.reply(materialsView(it.user.id));
   return true;
 }
 
@@ -544,7 +610,7 @@ const show = (it, view) => (it.message?.flags?.has?.(MessageFlags.Ephemeral) ? i
 
 export async function onInventoryComponent(it) {
   const id = it.customId || '';
-  if (!/^(inv|craft|lv):/.test(id)) return false;
+  if (!/^(inv|craft|lv|mt):/.test(id)) return false;
   const uid = it.user.id;
   const [, action, arg] = id.split(':');
   const result = async (r, back) => {
@@ -568,6 +634,20 @@ export async function onInventoryComponent(it) {
       if (r.error) return eph(it, `🙅 ${r.error}`).then(() => true);
       await it.update(shopView(uid));
       await it.followUp({ content: r.text, flags: MessageFlags.Ephemeral });
+    }
+    return true;
+  }
+  if (id.startsWith('mt:')) {
+    const [, , , p3, p4] = id.split(':');
+    if (action === 'open') await show(it, materialsView(uid));
+    else if (action === 'pick' && it.isStringSelectMenu()) await show(it, materialsView(uid, it.values[0]));
+    else if (action === 'buy') {
+      const r = buyMaterials(uid, { [arg]: Number(p3) }, Number(p4));
+      if (r.error) await eph(it, `🙅 ${r.error}`); else await show(it, materialsView(uid, arg, r.text));
+    } else if (action === 'miss' && RECIPES[Number(arg)]) {
+      const r = buyMaterials(uid, missingFor(uid, RECIPES[Number(arg)]), Number(p3));
+      if (r.error) await eph(it, `🙅 ${r.error}`);
+      else { await show(it, craftView(uid, Number(arg))); await it.followUp({ content: `${r.text}. Теперь можно собирать!`, flags: MessageFlags.Ephemeral }); }
     }
     return true;
   }

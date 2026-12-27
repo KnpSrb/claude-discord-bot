@@ -153,7 +153,7 @@ export const DEFAULTS = {
   casino: { slots: true, minBet: 5, maxBet: 200, spinsPerDay: 30, lottery: true, ticket: 20, maxTickets: 10, drawHour: 20, bonus: 50 },
   seasonal: { mode: 'auto', snow: true },       // auto — Новый год, Хэллоуин, 14 февраля по датам; on / off / halloween / valentine — вручную
   fishing: { enabled: true, cooldownMin: 15, perDay: 10, marketFee: 0.05 },
-  inventory: { enabled: true, casesPerDay: 20, dropChance: 0.0167, dropsPerDay: 3, shopMarkup: 1.5, shopPerDay: 3, shopSlots: 8, feedPerDay: 3 },
+  inventory: { enabled: true, casesPerDay: 20, dropChance: 0.0167, dropsPerDay: 3, shopMarkup: 1.5, shopPerDay: 3, shopSlots: 8, materialMarkup: 2.2, feedPerDay: 3 }, // materialMarkup — наценка в /materials; ниже 2.2 крафт на продажу становится печатью монет
   orders: { enabled: true, budgetShare: 0.3 },  // доска заказов: сколько от кошелька Клода он готов потратить на заказы за день
   fund: { enabled: true },                      // стройка сервера (общий фонд)
   poker: { enabled: true, turnSec: 45, rake: 0.05, rakeCapBB: 10, claudeShare: 0.2, claudeDayLoss: 0.3, maxTables: 3 }, // /poker: ход в секундах, рейк с выигрыша и его потолок (в больших блайндах), какую долю кошелька Клод берёт за стол и сколько (доля) может проиграть за день
